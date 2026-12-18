@@ -1,7 +1,11 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <optional>
+
+#include <QtCore/qassert.h>
 
 #include "platform/ColorPrimaries.h"
 
@@ -37,6 +41,15 @@ struct PresentationSurfaceContract {
                : hdr10Required()                                  ? std::min(headroom, pqMaximumHeadroom)
                                                                   : 1.0f;
     }
+    // Mastering luminance uses whole nits. Use this same quantized peak for
+    // the final RGB clamp, independent of the mapped video's gamut and black.
+    std::optional<std::uint32_t> pqCompositionPeakNits(float targetHeadroom) const {
+        if (!hdr10Required()) {
+            return std::nullopt;
+        }
+        Q_ASSERT(targetHeadroom >= 1.0f && targetHeadroom <= pqMaximumHeadroom);
+        return static_cast<std::uint32_t>(std::lround(pqReferenceWhiteNits * targetHeadroom));
+    }
 };
 
 // Optional native declaration owner. Qt owns the ordinary Windows/macOS path;
@@ -50,8 +63,8 @@ class PresentationSurfaceController {
                                                         std::uint64_t graphicsDeviceGeneration) = 0;
     // Pending completion requests a window update. A ready declaration is
     // applied with matching pixels without dispatching native events in between.
-    virtual Preparation prepareFrame(QWindow& window, PresentationSurfaceContract const& contract, float headroom,
-                                     ColorPrimaries const& videoPrimaries) = 0;
+    virtual Preparation prepareFrame(QWindow& window, PresentationSurfaceContract const& contract,
+                                     std::optional<std::uint32_t> pqPeakNits) = 0;
     virtual void applyPrepared(QWindow& window) = 0;
     virtual void rejectTarget(std::uint64_t graphicsDeviceGeneration, PresentationSurfaceContract const& contract,
                               char const* reason) = 0;

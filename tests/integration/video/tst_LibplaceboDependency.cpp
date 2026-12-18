@@ -93,11 +93,12 @@ class LibplaceboDependencyTest final : public QObject {
 
 void LibplaceboDependencyTest::pinnedFeatureSetAndLogLifecycle() {
     QCOMPARE(PL_MAJOR_VER, 7);
-    QCOMPARE(PL_API_VER, 360);
 #if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
-    QCOMPARE(PL_FIX_VER, 1);
-    QCOMPARE(QString::fromLatin1(PL_VERSION), QStringLiteral("v7.360.1"));
+    QCOMPARE(PL_API_VER, 387);
+    QCOMPARE(PL_FIX_VER, 0);
+    QCOMPARE(QString::fromLatin1(PL_VERSION), QStringLiteral("v7.387.0"));
 #else
+    QCOMPARE(PL_API_VER, 360);
     QVERIFY(QString::fromLatin1(PL_VERSION).startsWith(QStringLiteral("v7.360.")));
 #if defined(PL_HAVE_LCMS) && PL_HAVE_LCMS
     qInfo("System libplacebo LCMS support: enabled");

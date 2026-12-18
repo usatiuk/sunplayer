@@ -1,5 +1,4 @@
 #include <QtTest>
-#include <libplacebo/colorspace.h>
 
 #include "platform/linux/WaylandColorManagement.h"
 
@@ -14,7 +13,7 @@ class WaylandColorManagementTest final : public QObject {
     void completeManagedContractUsesGamma22();
     void hdrSelectionFollowsDisplay_data();
     void hdrSelectionFollowsDisplay();
-    void composedVolumeCoversOverlaysAndEncodedPeak();
+    void pqCompositionPeakTracksOnlyTargetHeadroom();
     void completePreferredDescriptionPublishesDisplayState();
     void explicitTargetPrimariesArePublished();
     void referenceWhiteEqualsTargetMaximumIsSdr();
@@ -186,39 +185,29 @@ void WaylandColorManagementTest::hdrSelectionFollowsDisplay() {
     QCOMPARE(select(), WaylandPresentationMode::ManagedDisplaySdr);
 }
 
-void WaylandColorManagementTest::composedVolumeCoversOverlaysAndEncodedPeak() {
-    auto const srgb = srgbPrimaries();
-    auto const p3 = displayP3Primaries();
-    QCOMPARE(waylandCompositionVolume(1.0f, srgb).maximumNits, 203U);
-    QCOMPARE(waylandCompositionVolume(1.0001f, srgb).maximumNits, 204U);
-    QCOMPARE(waylandCompositionVolume(6.0f, srgb).maximumNits, 1218U);
-    QCOMPARE(waylandCompositionVolume(PresentationSurfaceContract::pqMaximumHeadroom, p3).maximumNits, 10000U);
-    QCOMPARE(waylandCompositionVolume(1.0f, {}).primaries, srgb);
-    auto const p3Volume = waylandCompositionVolume(4.0f, p3);
-    QCOMPARE(p3Volume.primaries.red.x, 0.708f);
-    QVERIFY(p3Volume.maximumNits > 812U);
-    QVERIFY(p3Volume.maximumNits < 1000U);
-    auto const matrix =
-        pl_get_color_mapping_matrix(pl_raw_primaries_get(PL_COLOR_PRIM_DISPLAY_P3),
-                                    pl_raw_primaries_get(PL_COLOR_PRIM_BT_2020), PL_INTENT_RELATIVE_COLORIMETRIC);
-    // Check transformed cube corners, not a duplicate of the bound formula.
-    for (int corner = 0; corner < 8; ++corner) {
-        float rgb[]{(corner & 1) ? 4.0f : 0.0f, (corner & 2) ? 4.0f : 0.0f, (corner & 4) ? 4.0f : 0.0f};
-        pl_matrix3x3_apply(&matrix, rgb);
-        for (float component : rgb) {
-            QVERIFY(component * 203.0f <= p3Volume.maximumNits);
-        }
+void WaylandColorManagementTest::pqCompositionPeakTracksOnlyTargetHeadroom() {
+    PresentationSurfaceContract const pq{.encoding = PresentationOutputEncoding::Bt2020Pq};
+    QCOMPARE(pq.pqCompositionPeakNits(1.0f), std::optional{203U});
+    QCOMPARE(pq.pqCompositionPeakNits(1.0001f), std::optional{203U});
+    QCOMPARE(pq.pqCompositionPeakNits(1.004f), std::optional{204U});
+    QCOMPARE(pq.pqCompositionPeakNits(pq.constrainTargetHeadroom(100.0f)), std::optional{10000U});
+
+    auto description = completeHdrDescription();
+    description.referenceWhiteNits = 150.0f;
+    description.targetMaximumLuminanceNits = 600.0f;
+    description.targetPrimariesKnown = true;
+    auto quantized = displayP3Primaries();
+    quantized.white = {320.0f / 1024.0f, 337.0f / 1024.0f};
+    for (auto const& primaries : {srgbPrimaries(), displayP3Primaries(), quantized}) {
+        description.targetPrimaries = primaries;
+        auto const display = displayStateFromWaylandDescription(description);
+        QVERIFY(display);
+        QCOMPARE(pq.pqCompositionPeakNits(display->currentHeadroom), std::optional{812U});
+        QCOMPARE(display->targetPrimaries, primaries);
     }
-    auto narrow = srgb;
-    narrow.red = {0.55f, 0.33f};
-    QVERIFY(narrow.isValid());
-    auto const conservative = waylandCompositionVolume(4.0f, narrow);
-    QCOMPARE(conservative.primaries.red.x, 0.708f);
-    QVERIFY(conservative.maximumNits >= 812U);
-    auto differentWhite = p3;
-    differentWhite.white = {0.3457f, 0.3585f};
-    QCOMPARE(waylandCompositionVolume(4.0f, differentWhite).primaries, conservative.primaries);
-    QCOMPARE(waylandCompositionVolume(4.0f, differentWhite).maximumNits, 10000U);
+    PresentationSurfaceContract const sdr{.encoding = PresentationOutputEncoding::Gamma22,
+                                          .sdrPrimaries = displayP3Primaries()};
+    QVERIFY(!sdr.pqCompositionPeakNits(1.0f));
 }
 
 void WaylandColorManagementTest::completePreferredDescriptionPublishesDisplayState() {

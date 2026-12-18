@@ -38,7 +38,7 @@ endif()
 vcpkg_from_git(
     OUT_SOURCE_PATH SOURCE_PATH
     URL https://github.com/haasn/libplacebo.git
-    REF cee9b076f2c63104ccfd497fa79c39a867293ec4
+    REF 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
     HEAD_REF master
     PATCHES
         fix-win64-allocation-alignment.patch
@@ -62,7 +62,7 @@ vcpkg_from_git(
 vcpkg_from_git(
     OUT_SOURCE_PATH VULKAN_HEADERS_SOURCE_PATH
     URL https://github.com/KhronosGroup/Vulkan-Headers.git
-    REF 450bd2232225d6c7728a4108055ac2e37cef6475
+    REF 74d8a6cb930c68ef617b202c3ff3c59d919e086b
     HEAD_REF main
 )
 vcpkg_from_git(

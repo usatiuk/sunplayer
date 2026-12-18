@@ -192,15 +192,25 @@ class ManagedImageDescription final : public QtWayland::wp_image_description_v1 
     Result m_result = Result::Pending;
 };
 
-std::unique_ptr<ManagedImageDescription>
-createManagedDescription(ColorManagerBinding& colorManager, std::uint32_t primaries, std::uint32_t transferFunction,
-                         std::optional<WaylandCompositionVolume> const& volume = std::nullopt,
-                         std::optional<ColorPrimaries> const& outputPrimaries = std::nullopt) {
+struct SurfaceDescriptionKey {
+    bool operator==(SurfaceDescriptionKey const&) const = default;
+    WaylandPresentationMode mode;
+    ColorPrimaries sdrPrimaries = srgbColorPrimaries;
+    std::optional<std::uint32_t> masteringPeakNits = std::nullopt;
+};
+
+std::unique_ptr<ManagedImageDescription> createManagedDescription(ColorManagerBinding& colorManager,
+                                                                  SurfaceDescriptionKey const& key) {
+    using Manager = QtWayland::wp_color_manager_v1;
+    Q_ASSERT(key.mode != WaylandPresentationMode::UnmanagedSrgb);
     auto* const creator = colorManager.create_parametric_creator();
     Q_ASSERT(creator);
-    auto const coordinate = [](float value) { return static_cast<std::int32_t>(std::lround(value * 1'000'000.0f)); };
-    if (outputPrimaries) {
-        auto const& p = *outputPrimaries;
+    bool const pq = key.mode == WaylandPresentationMode::ManagedHdr10Pq;
+    if (key.mode == WaylandPresentationMode::ManagedDisplaySdr) {
+        auto const coordinate = [](float value) {
+            return static_cast<std::int32_t>(std::lround(value * 1'000'000.0f));
+        };
+        auto const& p = key.sdrPrimaries;
         wp_image_description_creator_params_v1_set_primaries(
             creator, coordinate(p.red.x), coordinate(p.red.y), coordinate(p.green.x), coordinate(p.green.y),
             coordinate(p.blue.x), coordinate(p.blue.y), coordinate(p.white.x), coordinate(p.white.y));
@@ -208,23 +218,20 @@ createManagedDescription(ColorManagerBinding& colorManager, std::uint32_t primar
         // compositor apply the physical display floor and reference-white map.
         wp_image_description_creator_params_v1_set_luminances(creator, 0, 80, 80);
     } else {
-        wp_image_description_creator_params_v1_set_primaries_named(creator, primaries);
+        wp_image_description_creator_params_v1_set_primaries_named(creator, pq ? Manager::primaries_bt2020
+                                                                               : Manager::primaries_srgb);
     }
-    wp_image_description_creator_params_v1_set_tf_named(creator, transferFunction);
-    if (transferFunction == QtWayland::wp_color_manager_v1::transfer_function_st2084_pq) {
+    wp_image_description_creator_params_v1_set_tf_named(creator, pq ? Manager::transfer_function_st2084_pq
+                                                                    : Manager::transfer_function_gamma22);
+    if (pq) {
         Q_ASSERT(colorManager.capabilities().explicitLuminances);
         // PQ defaults to a 0.005-nit primary minimum. Our complete composition
         // includes zero-black backgrounds, so declare the actual encoding range.
         wp_image_description_creator_params_v1_set_luminances(creator, 0, 10000, 203);
-    }
-    if (volume) {
-        auto const& p = volume->primaries;
-        wp_image_description_creator_params_v1_set_mastering_display_primaries(
-            creator, coordinate(p.red.x), coordinate(p.red.y), coordinate(p.green.x), coordinate(p.green.y),
-            coordinate(p.blue.x), coordinate(p.blue.y), coordinate(p.white.x), coordinate(p.white.y));
-        // Composition includes black letterboxing; mapper black is not the
-        // minimum of the surface. PQ reference white stays at its default 203.
-        wp_image_description_creator_params_v1_set_mastering_luminance(creator, 0, volume->maximumNits);
+        // Omitted mastering primaries inherit the BT.2020 encoding primaries.
+        if (key.masteringPeakNits) {
+            wp_image_description_creator_params_v1_set_mastering_luminance(creator, 0, *key.masteringPeakNits);
+        }
     }
     return std::make_unique<ManagedImageDescription>(wp_image_description_creator_params_v1_create(creator));
 }
@@ -439,14 +446,6 @@ class SurfaceFeedback final : public QtWayland::wp_color_management_surface_feed
 
   private:
     Change m_change;
-};
-} // namespace
-
-namespace {
-struct SurfaceDescriptionKey {
-    bool operator==(SurfaceDescriptionKey const&) const = default;
-    WaylandPresentationMode mode;
-    std::optional<WaylandCompositionVolume> volume;
 };
 } // namespace
 
@@ -675,8 +674,7 @@ struct LinuxWaylandWindowContext::NativeState final {
             return;
         }
 
-        sdrDescription = createManagedDescription(*colorManager, QtWayland::wp_color_manager_v1::primaries_srgb,
-                                                  QtWayland::wp_color_manager_v1::transfer_function_gamma22);
+        sdrDescription = createManagedDescription(*colorManager, {.mode = WaylandPresentationMode::ManagedGamma22Sdr});
         waitForManagedDescription(display, *sdrDescription);
 
         if (!sdrDescription->ready()) {
@@ -830,9 +828,10 @@ PresentationSurfaceContract LinuxWaylandWindowContext::desiredContract(DisplaySt
 }
 
 PresentationSurfaceController::Preparation
-LinuxWaylandWindowContext::prepareFrame(QWindow& window, PresentationSurfaceContract const& contract, float headroom,
-                                        ColorPrimaries const& videoPrimaries) {
+LinuxWaylandWindowContext::prepareFrame(QWindow& window, PresentationSurfaceContract const& contract,
+                                        std::optional<std::uint32_t> pqPeakNits) {
     Q_ASSERT(m_window == &window);
+    Q_ASSERT(contract.hdr10Required() == pqPeakNits.has_value());
     auto& state = *m_nativeState;
     auto const mode = m_selectedMode;
     if (mode != WaylandPresentationMode::ManagedHdr10Pq && mode != WaylandPresentationMode::ManagedDisplaySdr) {
@@ -840,15 +839,12 @@ LinuxWaylandWindowContext::prepareFrame(QWindow& window, PresentationSurfaceCont
         state.pendingDescriptionKey.reset();
         return Preparation::Ready;
     }
-    bool const displaySdr = mode == WaylandPresentationMode::ManagedDisplaySdr;
-    Q_ASSERT(displaySdr ? m_colorCapabilities.supportsManagedDisplaySdr() : m_colorCapabilities.supportsManagedHdr10());
+    Q_ASSERT(mode == WaylandPresentationMode::ManagedDisplaySdr ? m_colorCapabilities.supportsManagedDisplaySdr()
+                                                                : m_colorCapabilities.supportsManagedHdr10());
     SurfaceDescriptionKey const key{
         .mode = mode,
-        .volume = displaySdr
-                      ? std::optional{WaylandCompositionVolume{.primaries = contract.sdrPrimaries, .maximumNits = 80}}
-                  : m_colorCapabilities.masteringDisplayPrimaries
-                      ? std::optional{waylandCompositionVolume(headroom, videoPrimaries)}
-                      : std::nullopt,
+        .sdrPrimaries = contract.sdrPrimaries,
+        .masteringPeakNits = m_colorCapabilities.masteringDisplayPrimaries ? pqPeakNits : std::nullopt,
     };
     if (state.descriptionKey == key) {
         state.pendingTargetDescription.reset();
@@ -856,13 +852,7 @@ LinuxWaylandWindowContext::prepareFrame(QWindow& window, PresentationSurfaceCont
         return Preparation::Ready;
     }
     if (state.pendingDescriptionKey != key) {
-        state.pendingTargetDescription =
-            displaySdr
-                ? createManagedDescription(*state.colorManager, QtWayland::wp_color_manager_v1::primaries_srgb,
-                                           QtWayland::wp_color_manager_v1::transfer_function_gamma22, std::nullopt,
-                                           key.volume->primaries)
-                : createManagedDescription(*state.colorManager, QtWayland::wp_color_manager_v1::primaries_bt2020,
-                                           QtWayland::wp_color_manager_v1::transfer_function_st2084_pq, key.volume);
+        state.pendingTargetDescription = createManagedDescription(*state.colorManager, key);
         state.pendingDescriptionKey = key;
         state.pendingTargetDescription->completed = [window = QPointer<QWindow>(&window)] {
             if (window) {

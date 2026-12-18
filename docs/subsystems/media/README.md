@@ -3,8 +3,8 @@
 ## Status
 
 SunPlayer integrates FFmpeg through one shared media boundary: the official
-vcpkg FFmpeg 8.1.2 package on Windows and macOS, and system FFmpeg 8.0.1 on
-Linux. All
+vcpkg FFmpeg 9.1 package on Windows and macOS, and system FFmpeg 8 on
+Linux (validated originally with 8.0.1). All
 provide `avformat`, `avcodec`, core `avutil`, `swresample`, and zlib-backed
 Matroska track decompression. The Windows package includes D3D11VA, D3D12VA,
 DXVA2, and Media Foundation support. SunPlayer exercises D3D11VA for supported

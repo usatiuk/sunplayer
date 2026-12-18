@@ -16,7 +16,7 @@ layout(std140, binding = 3) uniform CompositorParams {
     float outputEncoding;
     float subtitleOpacity;
     float subtitleBrightness;
-    float padding;
+    float pqPeakHeadroom;
     vec4 outputRow0;
     vec4 outputRow1;
     vec4 outputRow2;
@@ -66,7 +66,7 @@ void main()
     color = vec3(dot(outputRow0.xyz, color), dot(outputRow1.xyz, color), dot(outputRow2.xyz, color));
     vec3 outputColor;
     if (outputEncoding > 2.5) {
-        outputColor = linearToPq(clamp(color, 0.0, 10000.0 / 203.0));
+        outputColor = linearToPq(clamp(color, 0.0, pqPeakHeadroom));
     } else if (outputEncoding > 1.5) {
         outputColor = color;
     } else if (outputEncoding > 0.5) {

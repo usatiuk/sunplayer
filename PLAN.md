@@ -66,6 +66,18 @@ Detailed technical context is recorded in `docs/ARCHITECTURE_NOTES.md`.
 
 ## Current implementation status
 
+The [December dependency and presentation update](docs/plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+pins Qt 6.12.1, libplacebo 7.387.0, registry FFmpeg 9.1 and the December 9
+cubeb revision on Windows/macOS. Linux accepts system Qt ≥6.10.2 with
+FFmpeg 8 and libplacebo API 360. Wayland matches QRhi's HDR10 format and
+bounds PQ composition to the resolved peak. Metal explicitly declares SDR
+and EDR layer state. The user reports good initial Windows HDR and SDR
+output. Windows Debug builds, QML lint passes with warnings and all 53
+CTests passed in 62.08 s with six workers. The update also isolates Dolby Vision
+from concurrent HDR10+ guidance and keeps vcpkg in charge of FFmpeg DLLs.
+Linux and macOS acceptance is pending;
+earlier results below describe their original configurations.
+
 macOS target gamut now comes from the active display's RGB matrix ICC profile
 through LittleCMS, replacing fixed P3/BT.709 guesses without changing EDR or
 ColorSync presentation. The macOS triplet also configures upstream libass's
@@ -75,8 +87,8 @@ in the [delivery plan](docs/plans/video-rendering/2026-10-25-macos-profile-gamut
 Playback has separate SDR/HDR tone-mapping preferences (defaults BT.2446A and
 Spline) and a shared default-enabled peak detector. One settings editor follows
 actual output intent, including HDR at H=1, while authored HDR10+ and mapped
-Dolby guidance retain priority. Windows/macOS Qt pins and Windows CI now use
-6.12.0; Linux retains its system Qt contract. Implementation, review and
+Dolby guidance retain priority. The October checkpoint used Qt 6.12.0
+on Windows/macOS. Implementation, review and
 host-validation evidence are tracked in the
 [delivery plan](docs/plans/video-rendering/2026-10-24-tone-mapping-controls.md).
 Windows builds all targets and passes QML lint and 41/42 CTests; fullscreen
@@ -202,7 +214,7 @@ playback:
 * Rendering is demand-driven outside explicit animation, and the graphics
   foundation handles resize, output changes, surface destruction, swapchain
   invalidation, and bounded device recovery.
-* The configured Windows Debug target builds successfully with Qt 6.11.1,
+* The earlier Windows Debug checkpoint built successfully with Qt 6.11.1,
   MSVC, pinned D3D11-only libplacebo 7.360.1, and official minimal FFmpeg
   8.1.2 dependencies built through the project-local vcpkg configuration. On
   2026-08-22 the complete tree and both QML lint targets passed, followed by all
@@ -211,7 +223,7 @@ playback:
   Windows CI also defines a separate Release install-tree probe and a seven-day
   developer artifact for trusted events after the full Debug validation path;
   the new Release path still requires its first hosted run.
-* Apple-Silicon macOS uses Qt 6.11.1 QRhi Metal for presentation and
+* Apple-Silicon macOS uses QRhi Metal for presentation and
   libplacebo Vulkan over MoltenVK for video. Both domains are required to
   select the same `MTLDevice`. A QRhi-owned RGBA16F Metal texture is imported
   directly by libplacebo, with a Vulkan timeline semaphore exported as a

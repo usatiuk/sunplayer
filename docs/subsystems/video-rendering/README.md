@@ -4,7 +4,7 @@
 
 SunPlayer has an explicit rendered-video surface contract and two diagnostic
 producers behind the same lifecycle. HDR Lab uses the persistent libplacebo
-7.360.1 producer by default and can select the procedural QRhi producer for
+producer (7.387.0 on Windows/macOS, API 360 on Linux) by default and can select the procedural QRhi producer for
 diagnostic comparison. This switch is not a player fallback: real playback
 will use libplacebo and report an error if no supported libplacebo target path
 can be created. On Windows, libplacebo shares the QRhi D3D11 device and
@@ -147,8 +147,9 @@ quantities in the same units. B is the inferred target black and C is the
 ordinary-white coordinate. Validate B<C before rendering. This sends modeled
 black to zero and white to one before video is blended with UI/subtitles.
 Signed components survive this conversion. A nominal target peak P=C*H becomes
-`(P-B)/(C-B)`, which can slightly exceed H; composition-volume hints use that
-working peak rather than silently clipping it back to H.
+`(P-B)/(C-B)`, which can slightly exceed H. The FP16 intermediate preserves
+that value. Native encoding applies the final component bounds, including
+the [Wayland PQ composition peak](../graphics/README.md#composed-wayland-color-volume).
 
 Decoded PQ, HDR10+, and mapped Dolby use C=R, where the source-reference
 preference R is 100–203 nits, default 100. Relative SDR, HLG and libplacebo HDR
@@ -196,7 +197,13 @@ Metadata selection remains independent of that operator. Coherent HDR10+
 scene values, static MaxCLL/mastering range and mapped Dolby source range reach
 libplacebo unchanged. Ordinary base PQ without usable luminance metadata uses
 the existing diagnosed 1,000-nit fallback. A mapped Dolby image is never combined
-with HDR10+ or static values from its base representation. ADR 0039 amends the
+with HDR10+ guidance or static range selection from its base representation.
+CIE Y values count as Dolby
+L1 only with an actual L1 block: HDR10+ percentiles can populate the same
+fields. The render-local copy excludes unselected dynamic data before
+libplacebo derives scene exposure, leaving the retained frame intact.
+Static and Dolby source ranges require a minimum below the maximum.
+ADR 0039 amends the
 operator choice in [ADR 0023](../../decisions/0023-use-metadata-first-hdr-to-sdr-policy.md).
 
 The persistent “Prefer HDR10+ over Dolby Vision” setting defaults to enabled
@@ -236,17 +243,24 @@ Repeated paused renders can advance library smoothing. See
 [ADR 0040](../../decisions/0040-configure-tone-mapping-by-active-output.md) and the
 [delivery plan](../../plans/video-rendering/2026-10-24-tone-mapping-controls.md).
 
-Static PQ has an analytical target-response oracle. HLG explicitly
+Static PQ has an analytical target-response oracle. Unlike API 360, API 387
+honors the PQ mastering minimum, so black compensation can change midtones
+even when the source peak fits. HLG explicitly
 sets its render-local source peak to `203 * H`, extending libplacebo's existing
 virtual-peak inference continuously to headroom one. Decoded neutral/color
 captures cover that endpoint. This is a documented relative playback model,
 not an independent physical-reference HLG appearance oracle.
 HDR10+'s source-provided targeted-display luminance
-stays unchanged. Libplacebo adapts its supported OOTF to the selected R*H
-virtual target on SDR and HDR. This preserves the white-relative convention; it
+stays unchanged. SunPlayer supplies the selected R*H target on SDR and HDR.
+API 387 can use the authored scene average for an internal virtual target
+and exposure adjustment even with measurement disabled. See the
+[fixture calculations](../../research/2026-12-18-dependency-upgrades.md#windows-debug-captures).
+This preserves the white-relative convention; it
 does not establish physical reference-display equivalence.
 The pinned Dolby Vision helper supports the tested Profile 8.1 reshape but not
-all target trims or enhancement-layer residual processing.
+all target trims or enhancement-layer residual processing. API 387 can map
+Dolby metadata even when residuals are signaled, unlike API 360. SunPlayer
+submits only the base picture. Metadata mapping is not FEL reconstruction.
 
 The importer reports the decoded transfer name, whether a usable HDR10+ scene-
 luminance subset is present on the mapped frame, and whether libplacebo mapped
@@ -501,9 +515,9 @@ unconditional PQ preference in [ADR 0032](../../decisions/0032-support-display-p
 
 Managed Wayland HDR does not depend on optional mastering metadata. Its PQ
 primary range is explicitly zero-to-10000 nits with reference white 203;
-mastering-capable compositors additionally receive the tighter composed volume.
-Otherwise the full primary volume is declared. This changes transport
-eligibility, not decoded-video mapping or output scaling (ADR 0033).
+mastering-capable compositors additionally receive zero-to-`round(203 * H)`
+mastering luminance. Otherwise the full primary volume is declared. Both use
+BT.2020 primaries and the same final component bound (ADR 0033).
 
 The refactor's validation evidence is tracked in the
 [delivery plan](../../plans/video-rendering/2026-10-21-color-pipeline-simplification.md).

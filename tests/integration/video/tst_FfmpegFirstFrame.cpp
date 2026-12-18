@@ -32,6 +32,7 @@ extern "C" {
 #include <libavutil/hdr_dynamic_metadata.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libplacebo/colorspace.h>
+#include <libplacebo/config.h>
 #include <libplacebo/renderer.h>
 #include <libplacebo/tone_mapping.h>
 }
@@ -177,6 +178,20 @@ RenderedVideoSurfaceState surfaceState(GraphicsDeviceDomain& graphics, std::uint
         state.description.color.targetPrimaries = *targetPrimaries;
     }
     return state;
+}
+
+std::shared_ptr<DecodedVideoFrame const> withoutSideData(DecodedVideoFrame const& source, AVFrameSideDataType type,
+                                                         QString& error) {
+    auto const freeFrame = [](AVFrame* frame) { av_frame_free(&frame); };
+    std::unique_ptr<AVFrame, decltype(freeFrame)> copy(av_frame_clone(&source.ffmpegFrame()), freeFrame);
+    if (!copy) {
+        error = QStringLiteral("Could not clone PQ fixture");
+        return {};
+    }
+    av_frame_remove_side_data(copy.get(), type);
+    auto identity = source.identity();
+    ++identity.decoderRevision;
+    return DecodedVideoFrame::clone(*copy, identity, source.timing().timeBase, std::nullopt, std::nullopt, &error);
 }
 
 struct DecodedFrameCapture {
@@ -492,10 +507,10 @@ void FfmpegFirstFrameTest::nativeColorDeclarationTransitions() {
     provider->attach(m_window);
     auto detach = qScopeGuard([&] { provider->detach(); });
     auto* const handle = m_window.handle();
-    auto const finish = [&] {
+    auto const finish = [&](float headroom = 4.0f) {
         PresentationSurfaceController::Preparation result;
-        QTRY_VERIFY_WITH_TIMEOUT((result = m_windowContext->prepareFrame(
-                                      m_window, contract, contract.hdr10Required() ? 4 : 1, display.targetPrimaries)) !=
+        auto const peak = contract.pqCompositionPeakNits(headroom);
+        QTRY_VERIFY_WITH_TIMEOUT((result = m_windowContext->prepareFrame(m_window, contract, peak)) !=
                                      PresentationSurfaceController::Preparation::Pending,
                                  5000);
         QCOMPARE(result, PresentationSurfaceController::Preparation::Ready);
@@ -504,7 +519,7 @@ void FfmpegFirstFrameTest::nativeColorDeclarationTransitions() {
         QVERIFY(!m_window.isVisible());
     };
     // Supersede an asynchronous PQ request with SDR, then return to PQ.
-    QCOMPARE(m_windowContext->prepareFrame(m_window, contract, 4, display.targetPrimaries),
+    QCOMPARE(m_windowContext->prepareFrame(m_window, contract, contract.pqCompositionPeakNits(4.0f)),
              PresentationSurfaceController::Preparation::Pending);
     display.colorMode = DisplayColorMode::WideColorGamut;
     contract = m_windowContext->desiredContract(display, 100);
@@ -515,6 +530,13 @@ void FfmpegFirstFrameTest::nativeColorDeclarationTransitions() {
     contract = m_windowContext->desiredContract(display, 100);
     QVERIFY(contract.hdr10Required());
     finish();
+    // Neither a quantized white point nor sub-nit drift changes the PQ declaration.
+    display.targetPrimaries.white = {320.0f / 1024.0f, 337.0f / 1024.0f};
+    contract = m_windowContext->desiredContract(display, 100);
+    QCOMPARE(m_windowContext->prepareFrame(m_window, contract, contract.pqCompositionPeakNits(4.001f)),
+             PresentationSurfaceController::Preparation::Ready);
+    m_windowContext->applyPrepared(m_window);
+    finish(2.0f);
     display.colorMode = DisplayColorMode::StandardDynamicRange;
     display.targetPrimaries = srgbColorPrimaries;
     contract = m_windowContext->desiredContract(display, 100);
@@ -996,9 +1018,12 @@ void FfmpegFirstFrameTest::absolutePqPhysicalOutput() {
     }
     QVERIFY(absolute.readback.data != adaptive.readback.data);
     if (fixtureFile == QStringLiteral("hdr10-pq-hevc.hevc")) {
-        // With the source fitting the destination, check absolute units
-        // independently of the reference-white invariance comparison.
-        auto const uncompressed = captureDecodedFrame(*graphics, decoded.frame, 200.0f, 20.0f, std::nullopt, 0.0f,
+        // Keep MaxCLL but match the zero-black target: black compensation
+        // changes even the 50-nit patch when the peak fits.
+        QString error;
+        auto const maxCllOnly = withoutSideData(*decoded.frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, error);
+        QVERIFY2(maxCllOnly, qPrintable(error));
+        auto const uncompressed = captureDecodedFrame(*graphics, maxCllOnly, 200.0f, 20.0f, std::nullopt, 0.0f,
                                                       200.0f / 80.0f, {}, true, false, 100, true, true);
         QVERIFY2(uncompressed.isSuccess(), qPrintable(uncompressed.error));
         auto const patch = neutralPatchPixels(uncompressed.compositionReadback)[0];
@@ -1213,22 +1238,18 @@ void FfmpegFirstFrameTest::hdrInputAcceptance() {
         QCOMPARE(light->MaxCLL, 1000U);
         QCOMPARE(light->MaxFALL, 400U);
 
-        AVFrame* metadataLessSource = av_frame_clone(&frames.front()->ffmpegFrame());
-        QVERIFY(metadataLessSource);
-        av_frame_remove_side_data(metadataLessSource, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
-        av_frame_remove_side_data(metadataLessSource, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
-        QString metadataLessError;
-        std::shared_ptr<DecodedVideoFrame const> const metadataLessFrame =
-            DecodedVideoFrame::clone(*metadataLessSource,
-                                     {
-                                         .playbackGeneration = playbackGeneration + 100,
-                                         .decoderRevision = 1,
-                                         .frameId = 1,
-                                     },
-                                     frames.front()->timing().timeBase, std::nullopt, std::nullopt, &metadataLessError);
-        av_frame_free(&metadataLessSource);
-        QVERIFY2(metadataLessFrame, qPrintable(metadataLessError));
+        // Compare the explicit peak to the compatibility fallback at the
+        // same black point, independently of mastering metadata.
+        QString error;
+        auto const maxCllOnly = withoutSideData(*frames.front(), AV_FRAME_DATA_MASTERING_DISPLAY_METADATA, error);
+        QVERIFY2(maxCllOnly, qPrintable(error));
+        auto const metadataLessFrame = withoutSideData(*maxCllOnly, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL, error);
+        QVERIFY2(metadataLessFrame, qPrintable(error));
 
+        auto const maxCllSdrCapture = captureDecodedFrame(*graphics, maxCllOnly, 203.0f, 1.0f, std::nullopt, 0.0f,
+                                                          std::nullopt, {}, true, false, 100);
+        QVERIFY2(maxCllSdrCapture.isSuccess(), qPrintable(maxCllSdrCapture.error));
+        QVERIFY(maxCllSdrCapture.producer.colorPolicy.contains(QStringLiteral("MaxCLL 1000 nits")));
         DecodedFrameCapture const metadataLessCapture = captureDecodedFrame(
             *graphics, metadataLessFrame, 203.0f, 1.0f, std::nullopt, 0.0f, std::nullopt, {}, true, false, 100);
         QVERIFY2(metadataLessCapture.isSuccess(), qPrintable(metadataLessCapture.error));
@@ -1237,12 +1258,15 @@ void FfmpegFirstFrameTest::hdrInputAcceptance() {
             QStringLiteral("explicit PQ compatibility fallback 1000 nits")));
         std::array<FloatPixel, 4> const metadataLessPatches = neutralPatchPixels(metadataLessCapture.readback);
         verifyNeutralPatchProperties(metadataLessPatches, 1.0f);
-        // Equivalent 1000-nit source assumptions use the same SDR mapper.
-        auto const taggedSdrPatches = neutralPatchPixels(sdrCapture.readback);
+        auto const maxCllSdrPatches = neutralPatchPixels(maxCllSdrCapture.readback);
         for (std::size_t index = 0; index < metadataLessPatches.size(); ++index) {
-            compareNear(metadataLessPatches[index].red, taggedSdrPatches[index].red, 0.015f);
+            compareNear(metadataLessPatches[index].red, maxCllSdrPatches[index].red, 0.015f);
         }
 
+        auto const maxCllHdrCapture =
+            captureDecodedFrame(*graphics, maxCllOnly, referenceWhiteNits, targetPeakHeadroom);
+        QVERIFY2(maxCllHdrCapture.isSuccess(), qPrintable(maxCllHdrCapture.error));
+        QVERIFY(maxCllHdrCapture.producer.colorPolicy.contains(QStringLiteral("MaxCLL 1000 nits")));
         DecodedFrameCapture const metadataLessHdrCapture =
             captureDecodedFrame(*graphics, metadataLessFrame, referenceWhiteNits, targetPeakHeadroom);
         QVERIFY2(metadataLessHdrCapture.isSuccess(), qPrintable(metadataLessHdrCapture.error));
@@ -1250,8 +1274,18 @@ void FfmpegFirstFrameTest::hdrInputAcceptance() {
         QVERIFY(metadataLessHdrCapture.producer.colorPolicy.contains(
             QStringLiteral("explicit PQ compatibility fallback 1000 nits")));
         std::array<FloatPixel, 4> const metadataLessHdrPatches = neutralPatchPixels(metadataLessHdrCapture.readback);
-        for (std::size_t index = 0; index < metadataLessPatches.size(); ++index) {
-            compareNear(metadataLessHdrPatches[index].red, patches[index].red, 0.01f);
+        auto const maxCllHdrPatches = neutralPatchPixels(maxCllHdrCapture.readback);
+        for (std::size_t index = 0; index < metadataLessHdrPatches.size(); ++index) {
+            compareNear(metadataLessHdrPatches[index].red, maxCllHdrPatches[index].red, 0.01f);
+        }
+        // API 387 honors the fixture's 0.005-nit mastering black; 360 ignores it.
+        if constexpr (PL_API_VER == 387) {
+            compareNear(patches[1].red, 0.98443f, 0.01f);
+            compareNear(patches[2].red, 1.95317f, 0.01f);
+        } else {
+            for (std::size_t index = 0; index < patches.size(); ++index) {
+                compareNear(patches[index].red, maxCllHdrPatches[index].red, 0.01f);
+            }
         }
 
     } else if (kind == HdrFixtureKind::Hlg) {
@@ -1300,10 +1334,15 @@ void FfmpegFirstFrameTest::hdrInputAcceptance() {
         QVERIFY2(sdrCapture.producer.colorPolicy.contains(QStringLiteral("ST 2094-40 EETF")),
                  qPrintable(sdrCapture.producer.colorPolicy));
         QVERIFY(sdrCapture.producer.colorPolicy.contains(QStringLiteral("HDR10+ source OOTF")));
-        // The pinned source OOTF maps the brightest fixture patch to about
-        // 88.6 nominal nits. The fixed 203/100 conversion must therefore store
-        // about 0.886, not leave it near 88.6/203.
-        compareNear(sdrPatches.back().red, 0.886f, 0.025f);
+        // Scalar ST 2094-40 predictions, normalized by 100 nits, not 203.
+        // API 387 uses the authored scene average even without peak detection.
+        // See docs/research/2026-12-18-dependency-upgrades.md.
+        static_assert(PL_API_VER == 360 || PL_API_VER == 387, "Review PQ and HDR10+ fixture predictions");
+        constexpr auto expected = PL_API_VER == 387 ? std::array{0.028142f, 0.116906f, 0.220346f, 0.504811f}
+                                                    : std::array{0.118621f, 0.392108f, 0.619196f, 0.885629f};
+        for (std::size_t index = 0; index < expected.size(); ++index) {
+            compareNear(sdrPatches[index].red, expected[index], 0.025f);
+        }
 
         constexpr float secondReferenceWhiteNits = 200.0f;
         constexpr float secondTargetHeadroom = targetPeakHeadroom;
@@ -1451,9 +1490,8 @@ void FfmpegFirstFrameTest::finalColorEncoding() {
     QVERIFY(graphics);
     auto execution = graphics->acquireExecutionScope();
     QRhi& rhi = graphics->rhi();
-    QSize const size{9, 1};
     // P3 red genuinely requires signed, extended BT.709 coordinates.
-    std::array<FloatPixel, 9> const pixels{{
+    constexpr std::array<FloatPixel, 10> pixels{{
         {0, 0, 0, 1},
         {1, 1, 1, 1},
         {.18f, .18f, .18f, 1},
@@ -1463,16 +1501,18 @@ void FfmpegFirstFrameTest::finalColorEncoding() {
         {.18f, .18f, .18f, 1},
         {.18f, .18f, .18f, 1},
         {4.899760704f, -.168227820f, -.078550220f, 1},
+        {8, 8, 8, 1}, // Above the PQ composition peak, but not clipped in scRGB.
     }};
-    std::array<qfloat16, 36> videoData;
+    constexpr QSize size{pixels.size(), 1};
+    std::array<qfloat16, 4 * pixels.size()> videoData;
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         videoData[4 * i] = qfloat16(pixels[i].red);
         videoData[4 * i + 1] = qfloat16(pixels[i].green);
         videoData[4 * i + 2] = qfloat16(pixels[i].blue);
         videoData[4 * i + 3] = qfloat16(1.0f);
     }
-    QByteArray uiData(36, '\0');
-    QByteArray subtitleData(36, '\0');
+    QByteArray uiData(4 * size.width(), '\0');
+    QByteArray subtitleData(4 * size.width(), '\0');
     auto const write = [](QByteArray& data, int x, std::array<int, 4> rgba) {
         for (int c = 0; c < 4; ++c) {
             data[4 * x + c] = static_cast<char>(rgba[c]);
@@ -1500,9 +1540,10 @@ void FfmpegFirstFrameTest::finalColorEncoding() {
                                    {.15f, .06f},
                                    d50White ? ColorChromaticity{.3457f, .3585f} : ColorChromaticity{.3127f, .329f}};
     HdrCompositorParameters params;
-    params.viewportSize = {9, 1};
-    params.videoSize = {9, 1};
+    params.viewportSize = {size.width(), 1};
+    params.videoSize = params.viewportSize;
     params.outputEncoding = static_cast<float>(encoding);
+    params.pqPeakHeadroom = 4.0f;
     params.sdrScale = scale;
     params.ndcYUp = rhi.isYUpInNDC() ? 1.0f : 0.0f;
     params.subtitleBrightness = 1.0f;
@@ -1540,12 +1581,12 @@ void FfmpegFirstFrameTest::finalColorEncoding() {
                                                       {.016391439f, .088013308f, .895595253f}}};
     std::array<std::array<float, 3>, 3> const identity{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
     auto const& matrix = encoding == 1 ? (d50White ? d50 : d65) : encoding == 3 ? bt2020 : identity;
-    auto const encode = [encoding](float v) {
+    auto const encode = [encoding, pqPeak = params.pqPeakHeadroom](float v) {
         if (encoding == 2) {
             return v;
         }
         if (encoding == 3) {
-            double const p = std::pow(std::clamp(double(v) * 203 / 10000, 0.0, 1.0), 2610.0 / 16384);
+            double const p = std::pow(std::clamp(v, 0.0f, pqPeak) * 203.0 / 10000, 2610.0 / 16384);
             return float(std::pow((3424.0 / 4096 + 2413.0 / 128 * p) / (1 + 2392.0 / 128 * p), 2523.0 / 32));
         }
         v = std::clamp(v, 0.0f, 1.0f);
@@ -1565,7 +1606,7 @@ void FfmpegFirstFrameTest::finalColorEncoding() {
         return FloatPixel{rgba[0] / 255.0f, rgba[1] / 255.0f, rgba[2] / 255.0f, rgba[3] / 255.0f};
     };
     float const tolerance = unorm8 ? 2.0f / 255 : .003f;
-    for (int x = 0; x < 9; ++x) {
+    for (int x = 0; x < size.width(); ++x) {
         std::array<float, 3> linear{pixels[x].red, pixels[x].green, pixels[x].blue};
         if (x == 5) {
             linear.fill(decodeSrgb(128.0f / 255.0f));
@@ -1911,6 +1952,15 @@ void FfmpegFirstFrameTest::dualFormatPreferenceRemapsPausedFrame() {
 
     std::unique_ptr<GraphicsDeviceDomain> graphics = createDeviceDomain();
     QVERIFY2(graphics, "Could not create the graphics domain");
+    // The preference selects the whole metadata family, not just the curve.
+    // Adding HDR10+ to the same Dolby picture must not change its exposure.
+    auto const dolbyOnly = captureDecodedFrame(*graphics, decoded.frame);
+    auto const preferDolby = captureDecodedFrame(*graphics, dualFrame);
+    QVERIFY2(dolbyOnly.isSuccess(), qPrintable(dolbyOnly.error));
+    QVERIFY2(preferDolby.isSuccess(), qPrintable(preferDolby.error));
+    QVERIFY(preferDolby.input.metadataPath.contains(QStringLiteral("Dolby Vision reshape mapped")));
+    QCOMPARE(preferDolby.readback.data, dolbyOnly.readback.data);
+
     if (zeroAverage) {
         for (float headroom : {1.0f, 6.0f}) {
             auto const captured = captureDecodedFrame(*graphics, dualFrame, 203.0f, headroom, std::nullopt, 0.0f,

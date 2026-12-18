@@ -30,15 +30,6 @@ struct WaylandColorManagementCapabilities {
     bool supportsManagedDisplaySdr() const;
 };
 
-// Outgoing PQ coordinates, covering video, sRGB overlays, and black background.
-struct WaylandCompositionVolume {
-    bool operator==(WaylandCompositionVolume const&) const = default;
-    ColorPrimaries primaries;
-    std::uint32_t maximumNits = 203;
-};
-
-WaylandCompositionVolume waylandCompositionVolume(float headroom, ColorPrimaries const& videoPrimaries);
-
 using WaylandChromaticity = ColorChromaticity;
 using WaylandColorPrimaries = ColorPrimaries;
 

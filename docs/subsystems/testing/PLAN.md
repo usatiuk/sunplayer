@@ -7,6 +7,11 @@ real player boundaries. Avoid both extremes: postponing tests until the player
 is large, and building a general scenario laboratory before there are scenarios
 to run.
 
+The [December update](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+split the combined video test into twelve parallel CTest groups. All 45
+Qt cases were accounted for on Windows. Verify the same group selection
+on native Wayland and macOS.
+
 ## Milestone 0: bootstrap current presentation tests
 
 * [x] Add `include(CTest)` at the project root.

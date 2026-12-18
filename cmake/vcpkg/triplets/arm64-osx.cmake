@@ -9,6 +9,5 @@ endif()
 
 if(PORT STREQUAL "libass")
     # Use macOS fonts without auto-detecting undeclared Homebrew dependencies.
-    set(VCPKG_MESON_CONFIGURE_OPTIONS
-            -Dcoretext=enabled -Dfontconfig=disabled -Dlibunibreak=disabled)
+    set(VCPKG_MESON_CONFIGURE_OPTIONS -Dcoretext=enabled -Dfontconfig=disabled)
 endif()

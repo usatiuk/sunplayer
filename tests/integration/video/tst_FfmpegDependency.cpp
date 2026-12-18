@@ -2,6 +2,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
 #include <libavformat/avformat.h>
 #include <libavutil/hwcontext.h>
 #ifdef Q_OS_LINUX
@@ -33,17 +34,26 @@ class FfmpegDependencyTest final : public QObject {
 };
 
 void FfmpegDependencyTest::pinnedMinimalFeatureSet() {
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
+    QCOMPARE(LIBAVFORMAT_VERSION_MAJOR, 63);
+    QCOMPARE(LIBAVCODEC_VERSION_MAJOR, 63);
+    QCOMPARE(LIBAVUTIL_VERSION_MAJOR, 61);
+    QCOMPARE(LIBSWRESAMPLE_VERSION_MAJOR, 7);
+    QVERIFY(av_bsf_get_by_name("dovi_split"));
+#elif defined(Q_OS_LINUX)
     QCOMPARE(LIBAVFORMAT_VERSION_MAJOR, 62);
     QCOMPARE(LIBAVCODEC_VERSION_MAJOR, 62);
     QCOMPARE(LIBAVUTIL_VERSION_MAJOR, 60);
     QCOMPARE(LIBSWRESAMPLE_VERSION_MAJOR, 6);
+#endif
     QCOMPARE(avformat_version(), static_cast<unsigned int>(LIBAVFORMAT_VERSION_INT));
     QCOMPARE(avcodec_version(), static_cast<unsigned int>(LIBAVCODEC_VERSION_INT));
     QCOMPARE(avutil_version(), static_cast<unsigned int>(LIBAVUTIL_VERSION_INT));
     QCOMPARE(swresample_version(), static_cast<unsigned int>(LIBSWRESAMPLE_VERSION_INT));
 
 #ifdef Q_OS_WIN
-    const QString configuration = QString::fromLatin1(avcodec_configuration());
+    QVERIFY(QString::fromLatin1(avformat_configuration()).contains(QStringLiteral("--enable-schannel")));
+    QString const configuration = QString::fromLatin1(avcodec_configuration());
     QVERIFY(configuration.contains(QStringLiteral("--enable-d3d11va")));
     QVERIFY(configuration.contains(QStringLiteral("--disable-vulkan")));
     QVERIFY(configuration.contains(QStringLiteral("--disable-swscale")));
@@ -54,7 +64,8 @@ void FfmpegDependencyTest::pinnedMinimalFeatureSet() {
     QCOMPARE(av_hwdevice_find_type_by_name("vaapi"), AV_HWDEVICE_TYPE_VAAPI);
     QCOMPARE(av_hwdevice_find_type_by_name("drm"), AV_HWDEVICE_TYPE_DRM);
 #elif defined(Q_OS_MACOS)
-    const QString configuration = QString::fromLatin1(avcodec_configuration());
+    QVERIFY(QString::fromLatin1(avformat_configuration()).contains(QStringLiteral("--enable-securetransport")));
+    QString const configuration = QString::fromLatin1(avcodec_configuration());
     QVERIFY(sizeof(AVVTFramesContext) > 0);
     QVERIFY(configuration.contains(QStringLiteral("--enable-videotoolbox")));
     QVERIFY(configuration.contains(QStringLiteral("--disable-swscale")));

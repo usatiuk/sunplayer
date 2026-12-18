@@ -2,7 +2,7 @@
   "name": "sunplayer",
   "version-string": "0.1.0",
   "license": "GPL-3.0-or-later",
-  "builtin-baseline": "9d7f79f56ae1a9b4704d6a7fb8237e347a974133",
+  "builtin-baseline": "97085b00efdb109e522b6a19ee6261358b3a7b31",
   "dependencies": [
     {
       "name": "cubeb",
@@ -14,6 +14,7 @@
       "features": [
         "avcodec",
         "avformat",
+        "network",
         "swresample",
         "zlib"
       ]

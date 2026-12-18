@@ -31,7 +31,7 @@ struct alignas(16) HdrCompositorParameters {
     float outputEncoding = 2.0f;
     float subtitleOpacity = 1.0f;
     float subtitleBrightness = static_cast<float>(SubtitleAppearanceValues{}.brightness);
-    float padding = 0.0f;
+    float pqPeakHeadroom = 1.0f;
     std::array<float, 4> outputRow0{1.0f, 0.0f, 0.0f, 0.0f};
     std::array<float, 4> outputRow1{0.0f, 1.0f, 0.0f, 0.0f};
     std::array<float, 4> outputRow2{0.0f, 0.0f, 1.0f, 0.0f};
@@ -49,6 +49,7 @@ static_assert(offsetof(HdrCompositorParameters, ndcYUp) == 28);
 static_assert(offsetof(HdrCompositorParameters, outputEncoding) == 32);
 static_assert(offsetof(HdrCompositorParameters, subtitleOpacity) == 36);
 static_assert(offsetof(HdrCompositorParameters, subtitleBrightness) == 40);
+static_assert(offsetof(HdrCompositorParameters, pqPeakHeadroom) == 44);
 
 // Final presentation pass; source color processing belongs to video producers.
 class HdrCompositor final {

@@ -41,8 +41,8 @@ class LinuxWaylandWindowContext final : public PresentationSurfaceController {
 
     PresentationSurfaceContract desiredContract(DisplayState const& display,
                                                 std::uint64_t graphicsDeviceGeneration) override;
-    Preparation prepareFrame(QWindow& window, PresentationSurfaceContract const& contract, float headroom,
-                             ColorPrimaries const& videoPrimaries) override;
+    Preparation prepareFrame(QWindow& window, PresentationSurfaceContract const& contract,
+                             std::optional<std::uint32_t> pqPeakNits) override;
     void applyPrepared(QWindow& window) override;
     void rejectTarget(std::uint64_t graphicsDeviceGeneration, PresentationSurfaceContract const& contract,
                       char const* reason) override;

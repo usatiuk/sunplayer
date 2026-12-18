@@ -41,9 +41,9 @@ adds an OOTF nor claims physically calibrated HLG reference appearance.
 ## Wayland composition declarations
 
 Amended by [ADR 0033](0033-keep-wayland-hdr-mastering-optional.md): mastering
-metadata is optional, not an HDR prerequisite. The original requirement below
-caused a native HDR regression. Current PQ uses explicit `(0,10000,203)`
-primary luminances and omits tighter mastering metadata when unsupported.
+metadata is optional, not an HDR prerequisite. Its December amendment also
+replaces the gamut bounds and HDR Lab exception below with a final PQ
+component limit and optional mastering luminance only.
 
 
 The encoding stays BT.2020/PQ with reference white 203. Managed HDR additionally

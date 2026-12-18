@@ -4,8 +4,11 @@
 
 The CMake project builds the Windows player, an Apple-Silicon macOS player,
 and a runnable native-Wayland Vulkan player on Ubuntu 26.04. Windows and macOS
-use pinned vcpkg libraries and require Qt 6.12.0. The prior macOS runtime
-validation below used Qt 6.11.1; this host does not establish macOS 6.12 evidence.
+use pinned vcpkg libraries and require Qt 6.12.1. The
+[December upgrade](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+has an initial user-reported Windows visual pass on HDR and SDR displays.
+Windows Debug builds and QML lint passes with warnings. Release packaging and
+other hosts remain unverified for this batch. Older results below are historical.
 Linux uses only system Qt, FFmpeg, libplacebo, cubeb, libass, Vulkan, Wayland,
 VAAPI, and DRM packages. Embedded subtitle discovery, FFmpeg decoding,
 libass/bitmap rendering, shared subtitle state, Wayland capability inventory,
@@ -24,7 +27,7 @@ dependencies and the existing Windows Qt/vcpkg contract. It has been validated
 locally as workflow configuration, but no successful GitHub-hosted run has yet
 established hosted platform evidence.
 
-The currently validated Windows configuration is:
+The Windows build contract is:
 
 | Requirement | Current value |
 | --- | --- |
@@ -32,11 +35,11 @@ The currently validated Windows configuration is:
 | Languages | C11 for the libplacebo/FFmpeg adapter; C++20 elsewhere |
 | Application compiler | MSVC in a Visual Studio developer environment |
 | Windows dependency compiler | Visual Studio clang-cl through a project-local vcpkg triplet |
-| Qt | Exactly 6.12.0 |
-| libplacebo | Exactly 7.360.1, D3D11 enabled |
-| FFmpeg | Exactly 8.1.2, shared avutil/swresample/avcodec/avformat with zlib |
-| libass | Windows registry baseline package |
-| cubeb | Upstream commit `ef47ae581df7c2f76058d554b3edde17f9ee7cba` |
+| Qt | Exactly 6.12.1 |
+| libplacebo | Exactly 7.387.0, D3D11 enabled |
+| FFmpeg | Registry 9.1#3, shared avutil/swresample/avcodec/avformat with zlib and network |
+| libass | Registry 0.17.5#1 |
+| cubeb | Upstream commit `a68c2574424a06f2058936b3e9aaca0c6cc655d3` |
 | Graphics backend | D3D11 through QRhi |
 | Generator in the local configured tree | Ninja |
 
@@ -49,7 +52,11 @@ With tests enabled, the Linux shadow integration scenario additionally links
 Qt Wayland Compositor and `wayland-server` from the existing system development
 packages. These are test dependencies, not player runtime dependencies.
 
-The validated macOS development configuration uses Apple Clang 16, ordinary
+macOS uses the same Qt, libplacebo, FFmpeg and cubeb revisions with the
+Vulkan/MoltenVK, VideoToolbox and AudioUnit backends. MoltenVK 1.4.2,
+QtKeychain 0.15.0 and LittleCMS 2.19.1 remain unchanged.
+
+The earlier validated macOS development configuration used Apple Clang 16, ordinary
 CMake/Ninja, Qt 6.11.1 from the Online Installer, the project `arm64-osx`
 triplet (stock platform/linkage, QtKeychain prefix, and libass-only Meson
 options), FFmpeg 8.1.2 with VideoToolbox, libplacebo 7.360.1 with Vulkan,
@@ -117,8 +124,8 @@ Windows and macOS use vcpkg manifest mode. The repository owns:
   audio timing and recovery behavior. The overlay also corrects upstream's
   installed CMake target so consumers receive its public include directory.
 * `cmake/vcpkg/triplets/arm64-osx.cmake`, which retains the qtkeychain Qt-prefix
-  passthrough and sets libass-only Meson options for CoreText, disabling
-  fontconfig and libunibreak. This uses the upstream libass port without
+  passthrough and enables CoreText instead of fontconfig for libass.
+  The registry port disables libunibreak unless requested. This uses libass without
   auto-detecting undeclared Homebrew dependencies. Windows retains its registry
   port; Linux uses the distribution's libass and fontconfig.
 * `cmake/vcpkg/triplets/x64-windows-clangcl.cmake` and its chainloaded
@@ -156,7 +163,7 @@ configuration is currently claimed or tested. FFmpeg is wrapped by the same
 `sunplayer_ffmpeg` target on both platforms because Windows needs explicit DLL
 staging while Linux consumes the system pkg-config target. Linux configures
 only when the expected FFmpeg 8 ABI majors, libplacebo API 360 family, Qt
-6.10 family, libass, Vulkan 1.3+, Wayland client/scanner and
+6.10.2 or newer in the Qt 6 series, libass, Vulkan 1.3+, Wayland client/scanner and
 color-management-v1 XML, VA-API DRM, DRM, and `cubeb::cubeb` are present.
 
 The Ubuntu 26.04 reference development install is:
@@ -198,7 +205,7 @@ player after driver installation so it constructs a fresh hardware capability.
 Run hardware checks outside any sandbox that hides DRM nodes:
 
 ```sh
-SUNPLAYER_REQUIRE_VAAPI=1 ctest --test-dir build/linux-debug -R '^ffmpeg-first-frame$' --output-on-failure
+SUNPLAYER_REQUIRE_VAAPI=1 ctest --test-dir build/linux-debug -R '^ffmpeg-video-hardware-import$' --output-on-failure
 ```
 
 See the [native investigation and sources](../../research/2026-10-17-linux-vaapi-drm-prime.md#native-failure-investigation-and-best-practice-reassessment).
@@ -222,8 +229,8 @@ requirement consistently to allocator payloads and public/private object
 offsets, with a compile-time layout check; other platforms retain the upstream
 `max_align_t` alignment.
 
-The FFmpeg dependency uses the baseline registry port snapshot with `avcodec`,
-`avformat`, `swresample`, and `zlib`; `avutil` is core. zlib is required for
+The FFmpeg dependency uses the registry port directly with `avcodec`,
+`avformat`, `network`, `swresample`, and `zlib`; `avutil` is core. zlib is required for
 Matroska tracks using `ContentCompression`, including real embedded PGS files.
 The Windows port enables
 D3D11VA, D3D12VA, DXVA2, and Media Foundation without a separate manifest
@@ -247,7 +254,7 @@ An ordinary macOS development configuration is:
 cmake -S . -B build/macos-debug -G Ninja \
   -DCMAKE_BUILD_TYPE=Debug \
   -DBUILD_TESTING=ON \
-  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.0/macos \
+  -DCMAKE_PREFIX_PATH=/path/to/Qt/6.12.1/macos \
   -DCMAKE_TOOLCHAIN_FILE=/path/to/vcpkg/scripts/buildsystems/vcpkg.cmake
 cmake --build build/macos-debug
 ctest --test-dir build/macos-debug --output-on-failure
@@ -277,13 +284,14 @@ The executable currently requires:
 
 * `Qt6::Widgets` for platform-styled About and total-presentation/startup
   fallback dialogs.
+* `Qt6::Network` for Jellyfin.
 * `Qt6::Quick`.
 * `Qt6::QuickControls2`.
 * `Qt6::QuickDialogs2`.
 * `Qt6::ShaderTools`.
 * `Qt6::GuiPrivate` for QRhi.
 
-Qt is pinned to exactly 6.12.0 because QRhi is a private API with limited
+Windows and macOS pin Qt to exactly 6.12.1 because QRhi is a private API with limited
 compatibility guarantees. A Qt upgrade is an explicit maintenance task that
 must rebuild and runtime-test redirected Quick rendering, swapchain HDR state,
 texture and shader resources, surface loss, and device recovery.
@@ -302,12 +310,15 @@ metadata. Hosted CI caches those sources with the binary Qt tree and verifies
 the required Qt build tools before configuration. SPDX paths identify the
 owning module. SPDX files are not copied into the package.
 
-On Linux the corresponding contract is Qt `>=6.10,<6.11` and additionally
+On Linux the corresponding contract is Qt 6 `>=6.10.2` and additionally
 requires `Qt6::DBus`, `Qt6::WaylandClientPrivate`, and Qt's Wayland scanner
 tools. Private Base, Declarative, and Wayland targets therefore resolve from
 one distro Qt family. Qt's standard protocol generator compiles the system
 color-management-v1 XML into the production Linux capability inventory and
-the focused dependency boundary.
+the focused dependency boundary. This floor includes Wayland Vulkan pass-through
+selection and its extension handling. The former 6.10-only ceiling is removed;
+the reference distribution still supplies 6.10.2. Source inspection of 6.11/6.12
+does not substitute for building and running with matching private headers.
 
 ## Targets and resources
 
@@ -454,7 +465,8 @@ configuration; Linux requires API 360, Vulkan, a shader compiler, built-in
 DOVI, and records LCMS availability. macOS requires the pinned Vulkan/Shaderc
 configuration, MoltenVK Metal-object interop, and built-in DOVI handling.
 
-A separate FFmpeg dependency test verifies the four selected DLLs, pinned
+A separate FFmpeg dependency test checks native TLS and the `dovi_split`
+bitstream filter on pinned hosts (not FEL playback), the four selected DLLs, pinned
 major versions, D3D11VA availability, native H.264/HEVC decoders, and the
 absence of Vulkan and swscale on Windows. The same source verifies the system
 ABI majors plus VAAPI and DRM hardware-device support on Linux; on macOS it
@@ -484,7 +496,9 @@ On Windows, the application and each test target stage their transitive runtime
 DLLs beside the executable with CMake's `TARGET_RUNTIME_DLLS` support. The
 build-tree application then runs Qt's `windeployqt --qmldir` so its platform
 plugin, imported QML modules, Controls style libraries, and Dialogs support are
-staged as one consistent runtime. A relative build-tree `qt.conf` restricts
+staged as one consistent runtime. Both build and install deployment pass
+`--no-ffmpeg`: Qt 6.12.1 can ship the same DLL names as the vcpkg build,
+which must remain the only FFmpeg provider. A relative build-tree `qt.conf` restricts
 plugin and QML lookup to that deployed tree instead of silently using the Qt
 SDK. This is a developer convenience, not the installed package layout, and
 prevents loader or QML-import dialogs at startup.
@@ -516,7 +530,7 @@ integration evidence, not native-GPU, VAAPI/DRM PRIME import, managed-color,
 HDR, physical-display, physical-audio, route-migration, or acoustic-sync
 evidence.
 
-The Windows job uses `windows-2022`, exact Qt 6.12.0 installed by a pinned
+The Windows job uses `windows-2022`, exact Qt 6.12.1 installed by a pinned
 `aqtinstall` revision, MSVC for SunPlayer,
 and the root manifest's clang-cl vcpkg triplet for dependencies. It caches only
 the exact Qt tree and vcpkg's ABI-addressed binary archives. The vcpkg cache key
@@ -525,10 +539,9 @@ so a successful job after a hosted toolchain change saves a new immutable cache
 instead of repeatedly rebuilding behind an older exact key. It builds all GPU
 and device code, runs QML lint, then excludes CTests labeled `device` or `gpu`
 because a generic hosted runner does not satisfy SunPlayer's hardware-only D3D11
-or default-audio-device contracts. That exclusion also drops the software/HDR
-cases bundled into the mixed `ffmpeg-first-frame` executable; splitting a
-hosted software subset is deferred while the complete test remains dedicated-
-machine coverage.
+or default-audio-device contracts. The `ffmpeg-video-decode` group runs
+without those requirements. The rendering and hardware groups still need
+a dedicated machine.
 
 Ordinary CI requests only read-only repository contents, disables persisted
 checkout credentials, and pins actions by full commit SHA. Every event stages
@@ -655,11 +668,10 @@ Before manifest installation, CMake supplies the existing Qt SDK prefix from
 `Qt6_DIR`/`CMAKE_PREFIX_PATH`; the platform triplet passes/tracks it only for
 QtKeychain. No second Qt installation is introduced.
 
-The `ffmpeg` overlay copies the pinned baseline recipe and adds only explicit
-`--enable-securetransport` for macOS. Windows retains Schannel. The baseline
-disables autodetection, so native Apple TLS must be requested explicitly.
-No OpenSSL dependency is added for Windows/macOS. These recipes have not been
-built or tested on this Linux host; native acceptance remains required.
+With default features off, the registry FFmpeg port requires `network`
+explicitly. That feature selects SecureTransport on macOS and Schannel on
+Windows without OpenSSL. No local FFmpeg overlay remains. Protocol enumeration
+does not replace packaged HTTPS playback and certificate validation.
 
 The AppImage builder installs the distro QtKeychain development package and
 libsecret, bundles the linked QtKeychain runtime, and explicitly deploys its
@@ -678,5 +690,6 @@ credential-store access.
 
 The Windows vcpkg triplet remains byte-for-byte unchanged during the
 PasswordVault switch so other cached port ABIs are preserved. Its dormant
-QtKeychain-only clause is cleanup for the next intended dependency refresh.
+QtKeychain-only clause and prefix discovery remain deferred pending a
+separate decision, not part of the December dependency refresh.
 The manifest now requests QtKeychain only on macOS.

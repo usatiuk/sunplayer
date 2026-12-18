@@ -122,7 +122,7 @@ void addHdr10Plus(AVFrame& frame, int windows, bool toneMapping, int anchors, in
     }
 }
 
-void addDolbyVision(AVFrame& frame) {
+AVDOVIMetadata& addDolbyVision(AVFrame& frame) {
     std::size_t metadataSize = 0;
     AVDOVIMetadata* const metadata = av_dovi_metadata_alloc(&metadataSize);
     Q_ASSERT(metadata);
@@ -130,6 +130,7 @@ void addDolbyVision(AVFrame& frame) {
     Q_ASSERT(sideData);
     std::memcpy(sideData->data, metadata, metadataSize);
     av_free(metadata);
+    return *reinterpret_cast<AVDOVIMetadata*>(sideData->data);
 }
 
 pl_frame pqMappedFrame(float minimumNits = 0.005f, float maximumNits = 1000.0f) {
@@ -205,16 +206,15 @@ void LibplaceboColorPolicyTest::calculatesTargetLuminanceFromSourceAndHeadroom()
             QCOMPARE(pq.coordinateWhiteNits, referenceWhite);
             QCOMPARE(pq.maximumNits, referenceWhite * headroom);
             QCOMPARE(pq.minimumNits, PL_COLOR_HDR_BLACK);
-            QVERIFY(std::abs(pq.workingPeak() - headroom) < 0.00001f);
             description.targetMinimumLuminanceKnown = false;
             auto const inferred = calculateLibplaceboTargetLuminance(source, description, referenceWhite);
             QVERIFY(std::abs(inferred.minimumNits - inferred.maximumNits / 1000.0f) < 0.00001f);
-            QVERIFY(std::abs(inferred.workingPeak() - libplaceboWorkingPeak(description)) < 0.00001f);
             for (auto transfer : {PL_COLOR_TRC_LINEAR, PL_COLOR_TRC_BT_1886, PL_COLOR_TRC_HLG}) {
                 source.color.transfer = transfer;
                 auto const relative = calculateLibplaceboTargetLuminance(source, description, referenceWhite);
                 QCOMPARE(relative.coordinateWhiteNits, PL_COLOR_SDR_WHITE);
                 QCOMPARE(relative.maximumNits, PL_COLOR_SDR_WHITE * headroom);
+                QVERIFY(std::abs(relative.minimumNits - relative.maximumNits / 1000.0f) < 0.00001f);
             }
             source.color.transfer = PL_COLOR_TRC_PQ;
         }
@@ -434,6 +434,12 @@ void LibplaceboColorPolicyTest::resolvesBaseMetadataInContentSpecificOrder() {
     decision = policy.resolve(*invalidStatic, mapped, target(1.0f));
     QCOMPARE(decision.provenance, LibplaceboSourceMetadataProvenance::PqCompatibilityFallback);
 
+    auto const flat =
+        makeFrame(14, 1, AVCOL_TRC_SMPTE2084, std::nullopt, [](AVFrame& frame) { addMastering(frame, 50.0, 50.0); });
+    QVERIFY(flat);
+    QCOMPARE(policy.resolve(*flat, pqMappedFrame(50.0f, 50.0f), target(1.0f)).provenance,
+             LibplaceboSourceMetadataProvenance::PqCompatibilityFallback);
+
     LibplaceboColorPolicyDecision const hdrMetadataDecision = policy.resolve(*maxCll, mapped, target(4.0f));
     QCOMPARE(hdrMetadataDecision.toneMapping, LibplaceboToneMappingFunction::Spline);
     QCOMPARE(hdrMetadataDecision.metadata, PL_HDR_METADATA_ANY);
@@ -580,7 +586,9 @@ void LibplaceboColorPolicyTest::keepsDolbyMetadataWithinTheMappedRepresentation(
     LibplaceboColorPolicy policy;
     std::shared_ptr<DecodedVideoFrame const> const source =
         makeFrame(30, 1, AVCOL_TRC_SMPTE2084, false, [](AVFrame& frame) {
-            addDolbyVision(frame);
+            auto& dolby = addDolbyVision(frame);
+            dolby.num_ext_blocks = 1;
+            av_dovi_get_ext(&dolby, 0)->level = 1;
             addHdr10Plus(frame, 1, true, 2);
             addContentLight(frame, 4000, 1000);
         });
@@ -600,6 +608,14 @@ void LibplaceboColorPolicyTest::keepsDolbyMetadataWithinTheMappedRepresentation(
     QVERIFY(!decision.effectiveSourceMaximumNits);
     QVERIFY(decision.qualification.contains(QStringLiteral("concurrent HDR10+")));
 
+    auto const withoutLevel1 = makeFrame(30, 2, AVCOL_TRC_SMPTE2084, false, [](AVFrame& frame) {
+        addDolbyVision(frame);
+        addHdr10Plus(frame, 1, true, 2);
+    });
+    QVERIFY(withoutLevel1);
+    QCOMPARE(policy.resolve(*withoutLevel1, mapped, target(1.0f)).provenance,
+             LibplaceboSourceMetadataProvenance::DolbyVisionSourceRange);
+
     mapped.color.hdr.avg_pq_y = pl_hdr_rescale(PL_HDR_NITS, PL_HDR_PQ, 950.0f);
     decision = policy.resolve(*source, mapped, target(1.0f));
     QCOMPARE(decision.provenance, LibplaceboSourceMetadataProvenance::DolbyVisionSourceRange);
@@ -618,6 +634,10 @@ void LibplaceboColorPolicyTest::keepsDolbyMetadataWithinTheMappedRepresentation(
     QCOMPARE(decision.provenance, LibplaceboSourceMetadataProvenance::DolbyVisionSourceRange);
     QCOMPARE(decision.effectiveSourceMaximumNits, std::optional<float>(1200.0f));
     QVERIFY(decision.effectiveSourceMaximumNits != std::optional<float>(4000.0f));
+
+    mapped.color.hdr.min_luma = mapped.color.hdr.max_luma;
+    QCOMPARE(policy.resolve(*source, mapped, target(1.0f)).provenance,
+             LibplaceboSourceMetadataProvenance::PqCompatibilityFallback);
 
     mapped.color.hdr.min_luma = std::numeric_limits<float>::quiet_NaN();
     mapped.color.hdr.max_luma = 0.0f;

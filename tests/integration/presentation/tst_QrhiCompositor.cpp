@@ -423,6 +423,7 @@ void QrhiCompositorTest::realD3d11ProducerAndCompositionReadback() {
     QCOMPARE(producer->prepareForComposition(*commandBuffer), VideoOperationResult::Ready);
     HdrCompositorParameters pqParameters = compositorParameters;
     pqParameters.outputEncoding = 3.0f;
+    pqParameters.pqPeakHeadroom = 2.0f;
     pqParameters.setOutputPrimaries(bt2020ColorPrimaries);
     linearOutputCompositor.render(*commandBuffer, *linearOutputTarget, outputSize, pqParameters);
 
@@ -442,6 +443,12 @@ void QrhiCompositorTest::realD3d11ProducerAndCompositionReadback() {
     compareNear(pqVideo.g, linearToPq(expectedBt2020[1]), 0.002f);
     compareNear(pqVideo.b, linearToPq(expectedBt2020[2]), 0.002f);
     compareNear(pqVideo.a, 1.0f, 0.001f);
+    // Even the unmapped HDR Lab ramp must fit the declared composition peak.
+    QVERIFY(expectedExtended > pqParameters.pqPeakHeadroom);
+    FloatPixel const pqPeak = readFloatPixel(pqReadback, *rhi, videoOriginX + extendedSampleX, videoOriginY + 1);
+    compareNear(pqPeak.r, linearToPq(2.0f), 0.002f);
+    compareNear(pqPeak.g, linearToPq(2.0f), 0.002f);
+    compareNear(pqPeak.b, linearToPq(2.0f), 0.002f);
 
     // Working neutral 1.0 is the platform reference white. The Linux final
     // encoder serializes it at PQ's 203-nit source-reference coordinate.
@@ -475,15 +482,15 @@ void QrhiCompositorTest::realD3d11ProducerAndCompositionReadback() {
     compareNear(neutralPq.a, 1.0f, 0.001f);
 
     // Do not clamp signed linear-sRGB components before changing primaries.
-    // This vector also produces a negative BT.2020 green component, which PQ
-    // must clamp only after the matrix.
+    // Red exceeds the target peak and green is negative after conversion.
+    // Clamping either before the matrix would also distort in-range blue.
     std::unique_ptr<QRhiTexture> signedVideoTexture(rhi->newTexture(QRhiTexture::RGBA16F, {1, 1}, 1));
     QVERIFY(signedVideoTexture->create());
     QCOMPARE(linearOutputCompositor.setTextures(signedVideoTexture.get(), subtitleTexture.get(), *uiTexture),
              HdrCompositor::ResourceResult::Ready);
     std::array<qfloat16, 4> const signedLinearSrgb{
-        qfloat16(1.0f),
-        qfloat16(-0.1f),
+        qfloat16(4.0f),
+        qfloat16(-0.5f),
         qfloat16(0.0f),
         qfloat16(1.0f),
     };
@@ -518,16 +525,18 @@ void QrhiCompositorTest::realD3d11ProducerAndCompositionReadback() {
 
     FloatPixel const signedPq = readFloatPixel(signedPqReadback, *rhi, 1, 1);
     FloatPixel const signedInput{
-        1.0f,
-        -0.1f,
+        4.0f,
+        -0.5f,
         0.0f,
         1.0f,
     };
     std::array<float, 3> const signedBt2020 = linearSrgbToBt2020(signedInput);
+    QVERIFY(signedBt2020[0] > pqParameters.pqPeakHeadroom);
     QVERIFY(signedBt2020[1] < 0.0f);
-    compareNear(signedPq.r, linearToPq(std::max(0.0f, signedBt2020[0])), 0.002f);
-    compareNear(signedPq.g, linearToPq(std::max(0.0f, signedBt2020[1])), 0.002f);
-    compareNear(signedPq.b, linearToPq(std::max(0.0f, signedBt2020[2])), 0.002f);
+    QVERIFY(signedBt2020[2] > 0.0f && signedBt2020[2] < pqParameters.pqPeakHeadroom);
+    compareNear(signedPq.r, linearToPq(2.0f), 0.002f);
+    compareNear(signedPq.g, linearToPq(0.0f), 0.002f);
+    compareNear(signedPq.b, linearToPq(signedBt2020[2]), 0.002f);
     compareNear(signedPq.a, 1.0f, 0.001f);
     QCOMPARE(linearOutputCompositor.setTextures(&producer->textureForComposition(), subtitleTexture.get(), *uiTexture),
              HdrCompositor::ResourceResult::Ready);

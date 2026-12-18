@@ -425,3 +425,13 @@ See the [delivery plan](../../plans/graphics/2026-10-17-wayland-wcg-sdr.md).
   explicit zero-black PQ luminances, keep tighter metadata where supported
   (ADR 0033). Native PQ/XR30 presentation is accepted and user-observed HDR;
   both capability variants are regression-tested.
+
+## December 2026: HDR capture acceptance
+
+* [x] Isolated the [capture differences](../../research/2026-12-18-dependency-upgrades.md#windows-debug-captures)
+  to mastering black and HDR10+ scene exposure. Static PQ, HDR10+ to SDR
+  and Absolute PQ pass on D3D11 with equal-black controls and API-specific
+  references. No tolerance changes.
+* [x] Verify that adding HDR10+ to a Dolby picture does not alter rendered
+  pixels when Dolby is selected. Native macOS and Linux coverage remains in the
+  [session plan](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md).

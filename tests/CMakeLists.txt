@@ -15,6 +15,16 @@ if (APPLE)
     target_link_libraries(sunplayer_mac_display_gamut_tests PRIVATE Qt6::Test lcms2::lcms2 "-framework AppKit")
     add_test(NAME mac-display-gamut COMMAND sunplayer_mac_display_gamut_tests)
     set_tests_properties(mac-display-gamut PROPERTIES LABELS "color;platform;integration;macos")
+
+    qt_add_executable(sunplayer_mac_metal_layer_tests
+            integration/platform/tst_MacMetalLayer.mm
+            ../src/platform/macos/MacMetalLayer.mm)
+    target_include_directories(sunplayer_mac_metal_layer_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
+    target_compile_options(sunplayer_mac_metal_layer_tests PRIVATE $<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>)
+    target_link_libraries(sunplayer_mac_metal_layer_tests PRIVATE Qt6::Test Qt6::GuiPrivate
+            "-framework QuartzCore" "-framework CoreGraphics" "-framework CoreFoundation")
+    add_test(NAME mac-metal-layer COMMAND sunplayer_mac_metal_layer_tests)
+    set_tests_properties(mac-metal-layer PROPERTIES LABELS "color;platform;integration;macos")
 endif ()
 
 qt_add_executable(sunplayer_application_log_tests
@@ -609,6 +619,7 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             PkgConfig::VAAPI
             PkgConfig::DRM
             sunplayer_linux_platform
+            sunplayer_video_pipeline
             libplacebo::libplacebo
     )
     target_link_libraries(sunplayer_wayland_color_management_tests
@@ -1194,25 +1205,59 @@ if (WIN32 OR APPLE OR CMAKE_SYSTEM_NAME STREQUAL "Linux")
                 sunplayer_ffmpeg_first_frame_tests
         )
     endif ()
-    add_test(
-            NAME ffmpeg-first-frame
-            COMMAND sunplayer_ffmpeg_first_frame_tests
-    )
-    set_tests_properties(
-            ffmpeg-first-frame
-            PROPERTIES
-            LABELS
-                "ffmpeg;gpu;hardware-decode;integration;${sunplayer_test_platform_label}"
-            TIMEOUT 120
-    )
+    # Separate Qt Test processes let CTest schedule independent GPU captures
+    # without sharing a QRhi device or splitting retained-frame sequences.
+    function(sunplayer_add_video_test group)
+        add_test(NAME ffmpeg-video-${group} COMMAND sunplayer_ffmpeg_first_frame_tests ${ARGN})
+        set_tests_properties(ffmpeg-video-${group} PROPERTIES
+                LABELS "ffmpeg;integration;${sunplayer_test_platform_label}"
+                TIMEOUT 120)
+        # Linux initializes Wayland and Vulkan even for software decode.
+        if (CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT group STREQUAL "decode")
+            set_property(TEST ffmpeg-video-${group} APPEND PROPERTY LABELS gpu)
+        endif ()
+    endfunction()
+
+    foreach (fixture IN ITEMS static-pq hlg hdr10plus dolby-vision-profile-8.1)
+        sunplayer_add_video_test(${fixture} hdrInputAcceptance:${fixture})
+    endforeach ()
+    sunplayer_add_video_test(reference-white hdrReferenceWhiteRerendersRetainedFrame)
+    sunplayer_add_video_test(absolute-pq absolutePqPhysicalOutput)
+    sunplayer_add_video_test(near-black unknownSdrBlackPreservesPqNearBlack)
+    sunplayer_add_video_test(tone-mapping
+            toneMappingSettingsRerenderRetainedFrame
+            dualFormatPreferenceRemapsPausedFrame)
+    sunplayer_add_video_test(color-encoding
+            nativeColorDeclarationTransitions
+            finalColorEncoding
+            wcgSdrRetainedFrameTargetChanges
+            nominalSdrTargetPreservesWcg)
+    sunplayer_add_video_test(first-frame
+            realDemuxDecodeImportAndComposition
+            compressedYuvMetadataAndRendering)
+    sunplayer_add_video_test(decode
+            retainsStreamHdr10PlusAtTheDecodeBoundary
+            continuousDecodeDrainsEveryFrame
+            seekDecodesInterFramePreroll
+            longTimelineSeekUses64BitTarget
+            hardwareDecodeFailureRetriesSoftware)
+    sunplayer_add_video_test(hardware-import
+            nativeHardwareDecodeDirectImport
+            continuousVaapiDecodeAndImport
+            continuousVideoToolboxDecodeAndImport
+            metalTargetResizesBeforeFirstSubmission
+            continuousD3d11DecodeRetainsBoundedFrames
+            d3d11HardwareDecodeSafeImport
+            d3d11P010HardwareDecodeSafeImport)
+    set_property(TEST ffmpeg-video-hardware-import APPEND PROPERTY LABELS hardware-decode)
     if (WIN32)
         set_tests_properties(
-                ffmpeg-first-frame
+                ffmpeg-video-hardware-import
                 PROPERTIES ENVIRONMENT "SUNPLAYER_REQUIRE_D3D11VA=1"
         )
     elseif (APPLE)
         set_tests_properties(
-                ffmpeg-first-frame
+                ffmpeg-video-hardware-import
                 PROPERTIES ENVIRONMENT "SUNPLAYER_REQUIRE_VIDEOTOOLBOX=1"
         )
     endif ()

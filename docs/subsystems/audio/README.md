@@ -7,8 +7,11 @@ it through the system-default output on Windows, Apple-Silicon macOS, and
 Linux. Presented cubeb frames are the ordinary media clock for sources with
 audio; video-only sources retain the monotonic clock.
 
-The dependency graph includes FFmpeg libswresample, a pinned cubeb overlay on
-Windows and macOS, and the distribution cubeb package on Linux. A shared FFmpeg media
+The dependency graph includes FFmpeg libswresample, a December 9, 2026 cubeb
+overlay on Windows and macOS, and the distribution cubeb package on Linux.
+WASAPI mixing and device switching changed upstream; the
+[upgrade checks](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+require real endpoints. Application error recovery is unchanged. A shared FFmpeg media
 operation opens and probes one source once,
 routes selected audio and video packets under one global count/byte budget,
 decodes FLAC audio with the real FFmpeg decoder, and converts it to 48 kHz

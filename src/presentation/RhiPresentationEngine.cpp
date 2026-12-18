@@ -17,6 +17,9 @@
 #include "diagnostics/LogCategories.h"
 #include "graphics/GraphicsBackendFactory.h"
 #include "graphics/GraphicsDeviceDomain.h"
+#ifdef Q_OS_MACOS
+#include "platform/macos/MacMetalLayer.h"
+#endif
 #include "playback/MediaSession.h"
 #include "presentation/HdrCompositor.h"
 #include "presentation/PresentationOutputState.h"
@@ -30,7 +33,6 @@
 #include "video/RenderedVideoSource.h"
 #include "video/RenderedVideoSurface.h"
 #include "video/VideoTargetInterop.h"
-#include "video/libplacebo/LibplaceboRenderContext.h"
 
 namespace {
 float positiveOrFallback(float value, float fallback, char const* name) {
@@ -308,17 +310,10 @@ void RhiPresentationEngine::renderFrame() {
         m_boundSubtitleTextureRevision = subtitleTextureRevision;
     }
 
+    auto const pqPeakNits = m_surfaceContract.pqCompositionPeakNits(targetPeak);
     if (m_surfaceController) {
-        // Finish texture rebinding before a possible asynchronous wait. HDR Lab
-        // can bypass mapping, so its declaration must allow the transport peak.
-        auto const prepared = m_surfaceController->prepareFrame(
-            m_window, m_surfaceContract,
-            diagnosticsActive ? PresentationSurfaceContract::pqMaximumHeadroom
-                              : std::min(PresentationSurfaceContract::pqMaximumHeadroom,
-                                         libplaceboWorkingPeak(requestedSurface ? requestedSurface->description.color
-                                                                                : presentationTarget.color)),
-            presentationTarget.color.targetPrimariesKnown ? presentationTarget.color.targetPrimaries
-                                                          : ColorPrimaries{});
+        // Finish texture rebinding before a possible asynchronous wait.
+        auto const prepared = m_surfaceController->prepareFrame(m_window, m_surfaceContract, pqPeakNits);
         if (prepared == PresentationSurfaceController::Preparation::Rejected) {
             rejectManagedSurface("compositor rejected the composed target volume");
             return;
@@ -328,6 +323,9 @@ void RhiPresentationEngine::renderFrame() {
         }
     }
 
+#ifdef Q_OS_MACOS
+    reconcileMacMetalLayer(*m_swapChain);
+#endif
     QRhi::FrameOpResult result = m_rhi->beginFrame(m_swapChain.get());
     if (result == QRhi::FrameOpSwapChainOutOfDate) {
         // QRhi requires createOrResize() even when the pixel size is unchanged.
@@ -402,7 +400,7 @@ void RhiPresentationEngine::renderFrame() {
     }
     m_subtitleRenderer->uploadIfNeeded(commandBuffer);
 
-    float const sdrScale = m_outputState.sdrScale();
+    float const sdrScale = presentationTarget.sdrScale;
     Q_ASSERT(std::isfinite(sdrScale) && sdrScale > 0.0f);
     HdrCompositorParameters parameters;
     parameters.viewportSize = {
@@ -425,6 +423,9 @@ void RhiPresentationEngine::renderFrame() {
     // asynchronous OS HDR metadata that may already describe another output.
     parameters.outputEncoding = static_cast<float>(m_surfaceContract.encoding);
     parameters.setOutputPrimaries(m_surfaceContract.primaries());
+    if (pqPeakNits) {
+        parameters.pqPeakHeadroom = static_cast<float>(*pqPeakNits) / PresentationSurfaceContract::pqReferenceWhiteNits;
+    }
 
     Q_ASSERT(m_compositor);
     m_compositor->render(commandBuffer, *m_swapChain->currentFrameRenderTarget(), pixelSize, parameters);

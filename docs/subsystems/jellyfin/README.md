@@ -127,10 +127,11 @@ and its dependencies. Its Qt TLS backend and native FFmpeg TLS libraries are
 bundled with the existing Linux dependency deployment. A host session bus and
 working host keyring service are required for remembering a login; unavailable
 secure storage produces session-only login, never a plaintext fallback.
-Windows uses FFmpeg's existing Schannel configuration. The native FFmpeg port
-adds explicit Secure Transport on macOS because its configure disables
-autodetection. No new OpenSSL dependency is introduced for those platforms.
-Native builds/runtime checks for these two recipes remain unverified here.
+The registry FFmpeg port's explicit `network` feature enables Schannel on
+Windows and Secure Transport on macOS. No local FFmpeg overlay or new
+OpenSSL dependency is required for those platforms.
+Windows Debug passed the dependency and untrusted-certificate rejection
+tests. Trusted HTTPS playback, packaged verification and macOS remain open.
 
 ## Verification and acceptance gaps
 

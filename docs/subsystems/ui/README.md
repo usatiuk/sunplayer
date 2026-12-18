@@ -412,8 +412,10 @@ C++.
 The Windows-registered fullscreen application scenario additionally crosses
 the real window, QRhi swapchain, QML, media, and video-presentation boundaries
 while driving native F11, Escape, Space, and redirected background double-click
-input and checking normal/maximized restoration, cursor hiding, and one
-advancing cubeb audio epoch. On Windows it also enables other-display blanking
+input and checking normal/maximized restoration and one advancing cubeb audio
+epoch. QML shell tests cover cursor inactivity and movement; the Windows
+initial-window probe checks the resulting cursor shapes separately. On
+Windows the fullscreen scenario also enables other-display blanking
 and checks the native companion count, target screens, fullscreen flags, focus
 policy, and destruction on exit. A two-display Windows check is still required
 for black pixel coverage, presentation-screen movement, and hotplug behavior.

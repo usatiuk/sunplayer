@@ -138,18 +138,18 @@ sunplayer_configure_ffmpeg()
 include(cmake/SunPlayerLibass.cmake)
 sunplayer_configure_libass()
 
+set(sunplayer_qt_components GuiPrivate Widgets Network Quick QuickControls2 QuickDialogs2 ShaderTools)
+if (BUILD_TESTING)
+    list(APPEND sunplayer_qt_components Test)
+endif ()
+if (WIN32 OR APPLE)
+    set(sunplayer_qt_version 6.12.1)
+    find_package(Qt6 ${sunplayer_qt_version} EXACT REQUIRED COMPONENTS ${sunplayer_qt_components})
+endif ()
+
 if (WIN32)
-    find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS
-            GuiPrivate
-            Widgets
-            Quick
-            QuickControls2
-            QuickDialogs2
-            ShaderTools
-    )
-    find_package(libplacebo 7.360.1 EXACT CONFIG REQUIRED)
+    find_package(libplacebo 7.387.0 EXACT CONFIG REQUIRED)
     find_package(cubeb CONFIG REQUIRED)
-    set(sunplayer_qt_minimum_version 6.12.0)
 
     function(sunplayer_stage_windows_runtime target)
         add_custom_command(
@@ -186,13 +186,9 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(libplacebo::libplacebo
             ALIAS PkgConfig::SUNPLAYER_LIBPLACEBO)
 
-    find_package(Qt6 6.10...<6.11 REQUIRED COMPONENTS
-            GuiPrivate
-            Widgets
-            Quick
-            QuickControls2
-            QuickDialogs2
-            ShaderTools
+    set(sunplayer_qt_version 6.10.2)
+    find_package(Qt6 ${sunplayer_qt_version} REQUIRED COMPONENTS
+            ${sunplayer_qt_components}
             DBus
             WaylandClientPrivate
             WaylandScannerTools
@@ -224,36 +220,26 @@ elseif (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             libdrm
     )
     find_package(cubeb CONFIG REQUIRED)
-    set(sunplayer_qt_minimum_version 6.10)
 elseif (APPLE)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(SUNPLAYER_LIBPLACEBO REQUIRED
             IMPORTED_TARGET
             GLOBAL
-            libplacebo=7.360.1
+            libplacebo=7.387.0
     )
     add_library(libplacebo::libplacebo
             ALIAS PkgConfig::SUNPLAYER_LIBPLACEBO)
 
-    find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS
-            GuiPrivate
-            Widgets
-            Quick
-            QuickControls2
-            QuickDialogs2
-            ShaderTools
-    )
     find_package(cubeb CONFIG REQUIRED)
     find_package(MoltenVK 1.4.2 EXACT CONFIG REQUIRED)
     find_package(lcms2 CONFIG REQUIRED)
-    set(sunplayer_qt_minimum_version 6.12.0)
 else ()
     message(FATAL_ERROR
             "SunPlayer currently supports Windows, Apple-Silicon macOS, and "
             "native Wayland Linux.")
 endif ()
 
-qt_standard_project_setup(REQUIRES ${sunplayer_qt_minimum_version})
+qt_standard_project_setup(REQUIRES ${sunplayer_qt_version})
 
 add_library(sunplayer_diagnostics STATIC
         src/diagnostics/ApplicationLog.cpp
@@ -486,8 +472,6 @@ if (WIN32)
     target_link_libraries(sunplayer_settings PRIVATE RuntimeObject WindowsApp)
 endif ()
 
-find_package(Qt6 REQUIRED COMPONENTS Network)
-
 add_library(sunplayer_jellyfin STATIC
         src/jellyfin/JellyfinClient.cpp
         src/jellyfin/JellyfinClient.h
@@ -564,12 +548,15 @@ qt_add_executable(sunplayer
 )
 
 if (APPLE)
-    target_link_libraries(sunplayer PRIVATE "-framework MediaPlayer" lcms2::lcms2)
+    target_link_libraries(sunplayer PRIVATE "-framework MediaPlayer" "-framework QuartzCore"
+            "-framework CoreGraphics" "-framework CoreFoundation" lcms2::lcms2)
     target_sources(sunplayer PRIVATE
             src/platform/macos/MacDisplayStateProvider.h
             src/platform/macos/MacDisplayStateProvider.mm
             src/platform/macos/MacDisplayGamut.h
             src/platform/macos/MacDisplayGamut.cpp
+            src/platform/macos/MacMetalLayer.h
+            src/platform/macos/MacMetalLayer.mm
             src/platform/macos/MacPlaybackPowerInhibitor.mm
             src/platform/macos/MacNativeMediaControls.mm
     )
@@ -817,6 +804,7 @@ if (WIN32)
     )
 
     sunplayer_stage_windows_runtime(sunplayer)
+    # Qt ships same-named FFmpeg DLLs. Only vcpkg owns our media runtime.
     add_custom_command(
             TARGET sunplayer
             POST_BUILD
@@ -827,6 +815,7 @@ if (WIN32)
                     0
                     --no-compiler-runtime
                     --no-translations
+                    --no-ffmpeg
                     --no-opengl-sw
                     --no-system-d3d-compiler
                     --no-system-dxc-compiler
@@ -840,11 +829,6 @@ if (WIN32)
 endif ()
 
 if (BUILD_TESTING)
-    if (WIN32 OR APPLE)
-        find_package(Qt6 6.12.0 EXACT REQUIRED COMPONENTS Test)
-    else ()
-        find_package(Qt6 6.10...<6.11 REQUIRED COMPONENTS Test)
-    endif ()
     add_subdirectory(tests)
 endif ()
 
@@ -875,6 +859,7 @@ if (WIN32)
             NO_TRANSLATIONS
             NO_UNSUPPORTED_PLATFORM_ERROR
             DEPLOY_TOOL_OPTIONS
+            --no-ffmpeg
             --no-opengl-sw
             --no-system-d3d-compiler
             --no-system-dxc-compiler

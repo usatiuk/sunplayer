@@ -9,20 +9,25 @@ accepted behavior merely because it is documented here.
 
 ### Windows Qt 6.12 validation limits
 
-The 2026-10-24 Qt6.12/tone-control delivery passes 41/42 Windows CTests. The
-fullscreen smoke repeatedly times out at stage6 (fullscreen from maximized),
-waiting on native fullscreen/presentation/other-display readiness. Cursor
-fields in that timeout are diagnostic, not a stage6 cursor assertion. The user
-confirms manual fullscreen and cursor hiding work. Concurrent desktop/focus
-effects are possible, not proven. Keep the test and product behavior unchanged
-until a controlled reproduction isolates the cause; do not add timing retries
-or fallback states to mask it.
+The [December update](plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+passes the Windows fullscreen scenario, including the maximized transition
+that timed out in October. See the [stage 0 trace](research/2026-12-18-dependency-upgrades.md#windows-fullscreen-trace)
+for the distinct cursor timing issue. The corrected HDR checks pass on
+D3D11; Metal and Wayland Vulkan still need native runs. Qt 6.12.1 lint
+flags the `fullscreen` property on a `QObject` in `PlayerPage.qml`.
 
 Qt6.12 QML lint exits successfully but reports renamed-type warnings in existing
 QML imports. A style/import cleanup is separate work. macOS6.12 execution,
 native monitor-transition acceptance and hosted Qt6.12 packaging remain open.
 See the [delivery evidence](plans/video-rendering/2026-10-24-tone-mapping-controls.md)
 and [video plan](subsystems/video-rendering/PLAN.md).
+
+### Wayland SDR fallback after HDR rejection
+
+The [Vulkan source comparison](research/2026-12-18-presentation-contracts.md#qt-presentation-checks)
+found an ordering where older Qt could reuse an unpaired HDR color space
+for an SDR request. No driver reproduction yet. Check the actual selected
+pair and protocol trace on native Wayland before adding another format gate.
 
 ### Absolute PQ platform support
 
@@ -121,8 +126,10 @@ Managed Wayland declares the post-mapping composition volume when the optional
 mastering feature is supported, using asynchronous descriptions and capability/
 rejection fallback. Native acceptance of that optional path, paused updates, resize during a pending
 description, multiple-output behavior, and physical double-mapping assessment
-remain unvalidated. Different-white-point targets intentionally retain the full transport volume;
-tighter unions are deferred until demonstrated necessary.
+remain unvalidated. The December change bounds final BT.2020 components to
+the whole-nit target regardless of white point. Saturated highlights may
+clip and rounding can still put a scaled peak over a compositor's threshold.
+See the [source analysis](research/2026-12-18-presentation-contracts.md).
 See ADR 0039 and the color-pipeline delivery plan; the original volume work is
 recorded in ADR 0027 and the September 2026 adaptation plan.
 
@@ -136,12 +143,11 @@ support query and creation path. Metal's query requires potential EDR above one,
 as does SunPlayer's selection, although Metal creation does not repeat that gate.
 The current routes therefore do not deliver the intended WCG SDR-only output.
 
-SunPlayer's macOS SDR shader emits sRGB values without explicitly requesting an
-sRGB native declaration. Qt Cocoa inherits `NSWindow.colorSpace` and propagates
-it to the Metal layer; the active inherited profile has not been observed here.
-Do not describe that fallback as explicitly tagged sRGB or proven color-correct.
-Native declaration repair, alternative SDR encodings and Qt gate changes are
-separate work. Existing Linux managed WCG SDR and HDR output remain in scope
+SunPlayer now explicitly tags Metal SDR as sRGB with EDR disabled. The new
+`mac-metal-layer` test still needs a macOS run; verify the physical result
+after a live profile change and a move from EDR to SDR and back. Alternative
+SDR encodings and Qt gate changes are separate work. Existing Linux managed
+WCG SDR and HDR output remain in scope
 for preservation, without adding new output modes. See the
 [source audit](research/2026-10-22-color-pipeline-simplification-evidence.md#native-output-audit-current-limitations-not-implementation-work)
 and [delivery plan](plans/video-rendering/2026-10-21-color-pipeline-simplification.md).
@@ -167,7 +173,9 @@ already mapped content. Qt 6.11.1 does not set it. Nil CAEDRMetadata alone shoul
 not be described as controlling all modern tone-mapping mechanisms; this is
 not a demonstrated current macOS rendering defect. On Windows, QRhi's requested
 format getter does not independently verify native allocation/declaration after
-D3D11 fallback or color-space failure.
+D3D11 fallback or color-space failure. Qt 6.12.1 fixes the mixed-DPI
+monitor lookup, not this separate theoretical mismatch. Defer native
+inspection until there is a reproducible SunPlayer failure.
 
 See the [native-contract investigation](research/2026-10-22-native-color-presentation-contracts.md)
 and the active [video-rendering plan](subsystems/video-rendering/PLAN.md).
@@ -208,8 +216,10 @@ limitations.
 ### Qt private API compatibility
 
 The implementation uses `Qt6::GuiPrivate`, QRhi private headers, and on Linux
-`Qt6::WaylandClientPrivate`. Windows pins Qt 6.11.1 exactly; Linux accepts the
-system Qt 6.10 family. Updating either family requires deliberate compile and
+`Qt6::WaylandClientPrivate`. Windows and macOS pin Qt 6.12.1 exactly; Linux
+accepts system Qt 6 from 6.10.2. The 6.11/6.12 Linux combinations still need
+native acceptance. Recheck QRhi's HDR10 candidates when updating. Updating
+either family requires deliberate compile and
 runtime validation of resource creation, `QQuickRenderControl`, swapchain HDR
 information, surface loss, device recovery, and the matching Wayland private
 ABI where applicable. Narrow wrappers reduce exposure but cannot remove this
@@ -350,11 +360,8 @@ executed on hosted runners. See the
 Generic Windows CI builds the complete codebase but excludes CTests labeled
 `device` or `gpu`. A future dedicated Windows runner with a supported physical
 GPU and audio endpoint should run the full suite, including D3D rendering,
-D3D11VA, Advanced Color, HDR scenarios, and real cubeb output. The current
-`ffmpeg-first-frame` registration mixes software/HDR coverage with required
-D3D11VA cases, so its complete executable is excluded on hosted Windows;
-splitting a useful hosted software subset is deferred instead of refactoring
-the test solely for initial CI.
+D3D11VA, Advanced Color, HDR scenarios, and real cubeb output. The
+`ffmpeg-video-decode` group no longer requires that runner on Windows.
 
 Linux hosted CI uses lavapipe and a Pulse null sink. A VAAPI/DRM PRIME hardware
 runner, an HDR/display lab, and physical-audio/default-route scenarios remain
@@ -624,8 +631,9 @@ unchanged until separately requested. Retain the low-volume persistence logs.
 
 Track the Linux portal dark-request limitation, touchpad upstream fix and
 Windows HDR/display-selection issue in the
-[Qt issue index](research/2026-10-18-qt-issues.md). No Qt patch or dependency change
-is included. The approved CSD hover-scope fix and Windows browser scrollbar
+[Qt issue index](research/2026-10-18-qt-issues.md). The [December pin](research/2026-12-18-dependency-upgrades.md)
+includes the DXGI mixed-DPI correction; hybrid adapters and physical
+monitor moves remain unverified. The approved CSD hover-scope fix and Windows browser scrollbar
 palette workaround are implemented in the
 [UI delivery plan](plans/ui/2026-10-18-hover-and-scrollbar.md); installed Windows
 contrast acceptance remains manual.

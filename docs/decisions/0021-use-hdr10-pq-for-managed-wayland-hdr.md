@@ -63,9 +63,13 @@ linear-sRGB video + subtitles + UI
     -> compositor mapping to each HDR or SDR output
 ```
 
-The Vulkan capability gate requires both
-`A2B10G10R10_UNORM_PACK32 + HDR10_ST2084_EXT` and the same pixel format with
-`PASS_THROUGH_EXT`. QRhi's public HDR10 check supplies the first semantic gate;
+The Vulkan capability gate (amended 2026-12-18) requires QRhi's first
+eligible `HDR10_ST2084_EXT` format and the same pixel format with
+`PASS_THROUGH_EXT`. Qt 6.10.2 through 6.11.0 consider both A2B10G10R10 and
+A2R10G10B10 UNORM; from 6.11.1 the inspected backend accepts only A2B10G10R10.
+An eligible pair later in the list cannot protect a different first choice.
+See the [source comparison](../research/2026-12-18-presentation-contracts.md).
+QRhi's public HDR10 check supplies the first semantic gate;
 the explicit second check prevents Vulkan WSI from creating a competing color-
 management surface or silently choosing an incoherent tuple.
 

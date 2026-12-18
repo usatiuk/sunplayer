@@ -6,6 +6,7 @@
 #include <utility>
 
 extern "C" {
+#include <libavutil/dovi_meta.h>
 #include <libavutil/frame.h>
 #include <libavutil/hdr_dynamic_metadata.h>
 #include <libavutil/mastering_display_metadata.h>
@@ -125,7 +126,7 @@ std::optional<float> masteringMaximumNits(AVFrame const& frame) {
     double const minimum = av_q2d(metadata->min_luminance);
     double const maximum = av_q2d(metadata->max_luminance);
     if (!finiteInRange(minimum, 0.0, maximumPqNits) ||
-        !finiteInRange(maximum, std::numeric_limits<double>::min(), maximumPqNits) || minimum > maximum) {
+        !finiteInRange(maximum, std::numeric_limits<double>::min(), maximumPqNits) || minimum >= maximum) {
         return std::nullopt;
     }
     return static_cast<float>(maximum);
@@ -331,28 +332,27 @@ LibplaceboColorPolicyDecision LibplaceboColorPolicy::resolveMetadata(DecodedVide
                                 QStringLiteral("concurrent HDR10+ guidance ignored for mapped Dolby representation"));
         }
 
-        std::optional<float> const level1Maximum = [&mappedFrame]() -> std::optional<float> {
-            if (!pl_hdr_metadata_contains(&mappedFrame.color.hdr, PL_HDR_METADATA_CIE_Y)) {
-                return std::nullopt;
-            }
+        // libplacebo can also derive CIE Y from HDR10+ percentiles. Dolby
+        // mapping overwrites those values only when an L1 block is present.
+        auto const* dolby = sideDataPayload<AVDOVIMetadata>(source, AV_FRAME_DATA_DOVI_METADATA);
+        if (dolby && av_dovi_find_level(dolby, 1) &&
+            pl_hdr_metadata_contains(&mappedFrame.color.hdr, PL_HDR_METADATA_CIE_Y)) {
             float const maximum = pl_hdr_rescale(PL_HDR_PQ, PL_HDR_NITS, mappedFrame.color.hdr.max_pq_y);
-            std::optional<float> const average = sourceAverageNits(mappedFrame.color.hdr, PL_HDR_METADATA_CIE_Y);
-            return validMaximum(maximum) && average && *average <= maximum ? std::optional<float>(maximum)
-                                                                           : std::nullopt;
-        }();
-        if (level1Maximum) {
-            return {
-                .toneMapping = toneMapping,
-                .metadata = PL_HDR_METADATA_CIE_Y,
-                .provenance = LibplaceboSourceMetadataProvenance::DolbyVisionLevel1,
-                .selectedSourceAverageNits = sourceAverageNits(mappedFrame.color.hdr, PL_HDR_METADATA_CIE_Y),
-                .qualification = ignoredBaseGuidance,
-            };
+            auto const average = sourceAverageNits(mappedFrame.color.hdr, PL_HDR_METADATA_CIE_Y);
+            if (validMaximum(maximum) && average && *average <= maximum) {
+                return {
+                    .toneMapping = toneMapping,
+                    .metadata = PL_HDR_METADATA_CIE_Y,
+                    .provenance = LibplaceboSourceMetadataProvenance::DolbyVisionLevel1,
+                    .selectedSourceAverageNits = average,
+                    .qualification = ignoredBaseGuidance,
+                };
+            }
         }
 
         float const minimum = mappedFrame.color.hdr.min_luma;
         float const maximum = mappedFrame.color.hdr.max_luma;
-        if (finiteInRange(minimum, 0.0, maximumPqNits) && validMaximum(maximum) && minimum <= maximum) {
+        if (finiteInRange(minimum, 0.0, maximumPqNits) && validMaximum(maximum) && minimum < maximum) {
             return {
                 .toneMapping = toneMapping,
                 .metadata = PL_HDR_METADATA_HDR10,

@@ -12,8 +12,6 @@ struct LibplaceboTargetLuminance {
     float coordinateWhiteNits = 0.0f;
     float maximumNits = 0.0f;
     float minimumNits = 0.0f;
-
-    float workingPeak() const { return (maximumNits - minimumNits) / (coordinateWhiteNits - minimumNits); }
 };
 
 // The source color must already be inferred. PQ/Dolby uses the selected source
@@ -29,9 +27,6 @@ LibplaceboTargetLuminance calculateLibplaceboTargetLuminance(pl_frame const& sou
 // effectively-zero black. The library infers an unknown minimum once when the
 // linear target is constructed, independently of the tone operator.
 float calculateLibplaceboTargetMinimumNits(VideoColorTarget const& target, float targetMaximumNits);
-
-// Conservative composition bound in the same normalized units as the renderer.
-float libplaceboWorkingPeak(VideoColorTarget const& target);
 
 // Shared libplacebo renderer boundary for analytic and decoded inputs. It owns
 // target color construction and applies the caller's tone-mapping selection.

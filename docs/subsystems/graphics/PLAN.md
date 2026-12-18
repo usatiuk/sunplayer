@@ -320,6 +320,17 @@ See the [delivery plan](../../plans/graphics/2026-10-17-wayland-wcg-sdr.md).
   (ADR 0033). Native PQ/XR30 presentation is accepted and user-observed HDR;
   both capability variants are regression-tested.
 
+## December 2026: presentation maintenance
+
+* [x] Bound Wayland HDR pixels and optional mastering luminance from the same
+  quantized target; require pass-through on QRhi's first HDR10 format.
+* [x] Restore explicit sRGB/EDR Metal layer state on presentation.
+* [ ] Validate mixed-DPI Windows HDR, Metal transitions, Qt 6.10.2 and 6.12
+  Wayland presentation, and perceptual output with/without mastering support.
+  Check the actual SDR pair when HDR is rejected for missing pass-through.
+
+Track evidence in the [session plan](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md).
+
 ## October 2026: unified color mapping and native encoding
 
 * [x] Replace macOS P3/BT.709 guessing with active RGB matrix profile

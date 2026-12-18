@@ -50,8 +50,19 @@ libplacebo render, and swapchain for an audio-first source. As buffering and
 device recovery arrive, deterministic whole-pipeline scenarios should become
 the bulk of behavioral coverage.
 
-The October 2026 VAAPI slice enables `ffmpeg-first-frame` on native Wayland
-and reuses its real FFmpeg/libplacebo render captures. Software SDR, PQ, HLG,
+### FFmpeg video groups
+
+Run `ctest --test-dir cmake-build-debug -j 6 -R '^ffmpeg-video-' --output-on-failure`
+to run the video groups and the timeline unit test in parallel. The former
+`ffmpeg-first-frame` CTest is split into twelve registrations sharing one
+executable. Each process owns its graphics state. The four expensive HDR
+input rows run separately; each retained-frame sequence stays together.
+When adding test slots or HDR input rows, update `tests/CMakeLists.txt`
+and compare the selected cases with `sunplayer_ffmpeg_first_frame_tests -datatags`.
+Running the executable without selectors still runs the entire suite serially.
+
+The October 2026 VAAPI slice uses real FFmpeg/libplacebo render captures
+on native Wayland. Software SDR, PQ, HLG,
 HDR10+, Dolby Vision and reference-white cases run on lavapipe. VAAPI rows
 compare NV12/P010 output against software, reject stale generations, classify
 an unavailable importer, and decode/render 24 inter-frame H.264 frames followed
@@ -62,7 +73,7 @@ Optional runs skip unavailable VAAPI devices or unsupported codec rows.
 `SUNPLAYER_REQUIRE_VAAPI=1` turns those gaps into failures on hardware runners:
 
 ```sh
-SUNPLAYER_REQUIRE_VAAPI=1 ctest --test-dir build/linux-debug -R '^ffmpeg-first-frame$' --output-on-failure
+SUNPLAYER_REQUIRE_VAAPI=1 ctest --test-dir build/linux-debug -R '^ffmpeg-video-hardware-import$' --output-on-failure
 ```
 
 The execution environment must provide native Wayland, Vulkan, the matching
@@ -196,13 +207,13 @@ software services without claiming native GPU, VAAPI/DRM PRIME import,
 color-management-v1, HDR, physical display/audio, default-route migration, or
 acoustic A/V synchronization.
 
-Windows builds all production and test targets with exact Qt 6.11.1 and the
+Windows builds all production and test targets with exact Qt 6.12.1 and the
 root vcpkg manifest, runs QML lint, and runs CTest with `-LE "device|gpu"`.
 The exclusion reflects the production hardware-only D3D11 device and live
 default-audio-device contracts; no WARP or CI-only product fallback exists.
-It also excludes the complete mixed `ffmpeg-first-frame` registration,
-including its software/HDR cases, until a useful hosted software subset is
-split from the hardware-required executable.
+`ffmpeg-video-decode` runs five software-only cases on hosted Windows.
+Linux initializes Wayland and Vulkan in that executable even for decode,
+so all twelve groups keep the `gpu` label there.
 
 This workflow is implemented and locally validated configuration. A first
 successful GitHub-hosted run remains required before either lane is recorded
@@ -393,17 +404,20 @@ deliberately narrower than that future channel.
 The Windows-only initial-window probe sends native erase to the real unshown
 presentation window with a contrasting memory DC and requires black output. It
 also requires that HWND to be unowned, neither child nor popup, and retain its
-native resize and maximize capabilities.
+native resize and maximize capabilities. On that same window, setting and
+clearing `cursorHidden` must apply and remove `Qt::BlankCursor`. QML shell
+tests separately exercise the idle timer and pointer movement. Inspect
+physical cursor visibility across real fullscreen transitions manually.
 The media scenarios each open one positional file and observe production
 application state directly. File-drop smoke injects one native copy drop;
 playback smoke waits for distinct video
 revisions plus live Cubeb-derived audio-master clock progress; fullscreen smoke
-drives native F11, Escape, Space, and redirected background double-click input
+drives native F11, Escape, Space, and a redirected double-click at client center
 while checking normal/maximized restoration, the framed native-window contract
-after each restoration, native cursor hiding, and continued video and
-audio-clock presentation through both fullscreen transitions. All four report
-a process result and exit. Keep these modes small until scenarios need shared
-interactive command/event orchestration.
+after each restoration, and continued video and audio-clock presentation
+through both fullscreen transitions. Entry does not require cursor inactivity.
+All four report a process result and exit. Keep these modes small until
+scenarios need shared interactive command/event orchestration.
 
 All four real-window verification modes select an explicit INI settings file
 inside a retained `QTemporaryDir`. The directory outlives final settings
@@ -771,6 +785,14 @@ truncated, malformed and grayscale profiles. It uses real LittleCMS and no
 physical display. Active-display profile querying is a separate native probe;
 live profile changes and external displays remain manual checks. See the
 [delivery evidence](plans/video-rendering/2026-10-25-macos-profile-gamut.md).
+
+`mac-metal-layer` requires a Cocoa GUI session and Metal. It checks sRGB
+tagging on a real QRhi swapchain after substituting a P3 layer declaration.
+Its EDR-capable row checks extended linear sRGB and then SDR with EDR
+disabled on the same window, skipping that row on SDR-only screens.
+This tests the repair, not physical color accuracy or delivery of AppKit
+events. Native execution for Qt 6.12.1 is pending.
+
 A user-confirmed
 multi-display move and return preserve video, UI color, and EDR mapping after
 the Metal surface refresh. This physical event is not synthesized in CTest:
@@ -935,8 +957,8 @@ and final compositor with known-zero/unknown black. H=1 selects BT.2446A and
 H>1 selects spline regardless of surface encoding; pixel continuity across
 that intentional operator change is not required. Compare curves with matched
 metadata and target inputs, and include meaningful HDR headroom alongside
-near-one cases. Wayland tests cover capability gating and whole-composition
-encoded volume, including the affine working peak.
+near-one cases. Wayland tests cover capability gating and the rounded
+whole-composition peak independent of gamut and white-point quantization.
 These checks do not measure native display luminance or prove compositor
 pass-through; managed compositor transitions remain native acceptance work.
 
@@ -967,6 +989,18 @@ colored subtitles retain independent opacity and layer ordering.
 
 ### Optional Wayland HDR mastering regression
 
+The [December changes](plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+add ordered Vulkan format cases to the Linux platform dependency test:
+including the reversed channel layout on older Qt, its removal in 6.11.1,
+and mismatched pass-through pairs. Verify on system Qt 6.10.2 and 6.12.
+`wayland-color-management` checks 600/150 → 812 encoded nits and the PQ cap.
+`nativeColorDeclarationTransitions` checks immediate reuse for sub-nit drift
+and readiness after a peak change. Verify with a native protocol trace that
+only mastering-capable systems replace the description on a peak change,
+sending `(0, peak)` without mastering primaries or source light levels.
+The D3D11 test checks clipping after conversion; `finalColorEncoding`
+checks 8× neutral against a 4× PQ limit and preserves it in linear output.
+
 Both mastering-present and mastering-absent capabilities select HDR on a current
 HDR display with PQ, BT.2020 and explicit luminances; SDR display state or missing
 required encoding capabilities selects SDR. Independent PQ/display-primary
@@ -979,6 +1013,23 @@ appearance at that checkpoint. The run has no automated playback-smoke completio
 is transport/decode acceptance, not complete smoke, physical calibration or
 validation of the later SDR/PQ display transitions.
 See [the delivery plan](plans/graphics/2026-10-17-wayland-hdr-optional-mastering.md).
+
+### December dependency regression checks
+
+Require FFmpeg avformat/avcodec/avutil/swresample majors 63/63/61/7 on
+Windows and macOS, 62/62/60/6 on Linux. Check header/runtime parity, native
+TLS configuration, input protocols, and the splitter on pinned hosts.
+Follow protocol checks with actual HTTPS reads, rejection of untrusted peers
+and seeking. The video groups compare MaxCLL-only PQ with untagged
+fallback at equal black, uses the same control for 50/80 scRGB scaling and
+checks the original 0.005-nit mastering black separately. The HDR10+ to SDR
+test compares all four patches with [independent predictions](research/2026-12-18-dependency-upgrades.md#windows-debug-captures)
+for the linked libplacebo API. With Dolby selected and peak detection off,
+the dual-format fixture must render identically to the original Dolby-only
+frame, including when the added HDR10+ scene average is zero.
+Check Profile 7 without an enhancement layer
+separately from the verified 8.1 fixture.
+No FEL or device-switching claim follows from a successful link.
 
 
 ## Native desktop media controls

@@ -2,6 +2,15 @@
 
 ## Status
 
+The [December update](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md)
+adds native TLS and ABI checks for FFmpeg 9.1, libplacebo 387 checks on
+pinned hosts, ordered Vulkan HDR10/pass-through cases, Wayland peak and
+declaration regressions, GPU clipping coverage and `mac-metal-layer`.
+The [HDR capture tests](../../research/2026-12-18-dependency-upgrades.md#windows-debug-captures)
+distinguish mastering black from peak fallback, check four HDR10+ patches
+by library API and compare Dolby-only pixels with the same picture carrying
+concurrent HDR10+ guidance. New Linux and macOS tests await native execution.
+
 SunPlayer has CTest/Qt Test targets for pure presentation-target policy,
 video-viewport state, rendered-video surface validity/reuse, and real D3D11 or
 Metal QRhi/libplacebo producer/compositor capture. A non-presenting Qt Quick
@@ -121,10 +130,10 @@ The media-session test uses `QTEST_GUILESS_MAIN` because worker completion is
 delivered through queued Qt events and therefore needs `QCoreApplication`,
 without loading a GUI platform plugin.
 
-The FFmpeg video integration target retains its historical
-`ffmpeg-first-frame` CTest name and is labeled `hardware-decode` in addition to
-its FFmpeg/GPU/platform labels. Direct manual execution reports an explicit Qt
-Test skip when the machine lacks that capability. The registered CTest target
+The FFmpeg video executable has twelve [parallel CTest groups](../../TESTING.md#ffmpeg-video-groups).
+Only `ffmpeg-video-hardware-import` carries `hardware-decode`.
+Direct manual execution reports an explicit Qt Test skip when the machine
+lacks that capability. The hardware group
 sets `SUNPLAYER_REQUIRE_D3D11VA=1` on Windows and
 `SUNPLAYER_REQUIRE_VIDEOTOOLBOX=1` on macOS, so a missing required capability
 fails instead of silently appearing as covered. The Windows native lane must
@@ -172,7 +181,7 @@ Current verified coverage:
 | --- | --- |
 | GitHub-hosted CI | Workflow implemented and locally inspected; first Windows and Linux hosted execution is pending |
 | Configured hosted Linux selection | Ubuntu 26.04 system dependencies, headless native Wayland, lavapipe Vulkan, Pulse null sink, QML lint, and all registered Linux CTests are intended; no native GPU, VAAPI/DRM PRIME import, managed-color, HDR, physical-device, route-change, or acoustic claim |
-| Configured hosted Windows selection | All production/test targets build and QML lint runs; CTest excludes `device` and `gpu`, so physical audio, D3D rendering, D3D11VA, Advanced Color, and HDR remain dedicated-machine coverage, and the mixed `ffmpeg-first-frame` software cases are collateral exclusions |
+| Configured hosted Windows selection | All production/test targets build and QML lint runs; CTest includes `ffmpeg-video-decode` but excludes `device` and `gpu`, so physical audio, D3D rendering, D3D11VA, Advanced Color, and HDR remain dedicated-machine coverage |
 | Configured Windows builds | On 2026-08-23 the RelWithDebInfo tree built successfully with MSVC, both QML lint targets passed, and all 36 registered CTests passed at bounded parallelism. A fresh install resolved 94 dependency runtimes into plain-text notices, passed packaged-QML verification, and produced an unsigned MSIX. |
 | Configured macOS development build | Apple M2/macOS 26 Debug and clean Release source builds succeed with Qt 6.11.1, stock vcpkg `arm64-osx`, QRhi Metal, libplacebo Vulkan/MoltenVK, VideoToolbox, AudioUnit, and libass. The prior final Debug suite passed 26/26 without a leaked application process; the current tree has additional platform-neutral coverage and awaits a new macOS run. macOS 13 dependency compatibility and bundle closure remain packaging gates |
 | Focused automated tests | Windows registers 38 CTest targets, including support/error descriptors and diagnostic privacy, QML Help/error-action routing, shared color policy, application and subtitle-appearance settings, the native settings dialog, single-local-drop policy, positional-cardinality rejection, a native pre-presentation background probe, and a real native-window drop probe; the suite also covers presentation policy, UI/session lifecycle, release-ordered and cancellation-safe background fullscreen gestures, bounded media/audio/subtitle queues and state, timing and generation behavior, dependency boundaries, real FFmpeg A/V/subtitle decode, libswresample/libass rendering, a silent real-WASAPI sink lifecycle, real GPU paths, and bounded application playback/fullscreen scenarios. |
@@ -194,7 +203,7 @@ Current verified coverage:
 | Playback power inhibition | A recording adapter deterministically covers one acquire across opening, ready, buffering, and playing seeks; release across pause, paused seeks, error, and cancel; idempotence; and reacquisition. A 2026-08-18 Windows production playback run logged successful paired display/system request acquisition and release at media end without a backend warning. Administrator-only `powercfg /requests` enumeration, pause/close-while-playing native release, macOS activity assertions, Linux portal success/failure on native GNOME and KDE, host application-ID behavior, and portal-restart recovery remain manual or pending; no cross-platform native claim is made yet |
 | Actual application playback | Registered CTest launches the built Player on a pinned audio-first FFV1+FLAC fixture and requires production FFmpeg decode, a valid and advancing current-generation default-device Cubeb clock, and two distinct QRhi/libplacebo video revisions reaching the swapchain; the QML component scenario separately protects viewport activation before `hasFrame` |
 | Single-file application ingress | Pure policy covers one local or UNC URL and rejects null, remote, empty, multiple, and move-only drops; QML proves the file dialog uses the shared application command and open requests return HDR Lab to Player; an actual Windows window probe requires copy acceptance and exact session delivery; a process scenario rejects multiple positional media paths. The current RelWithDebInfo install and unsigned MSIX package pass, while a signed/loose installed-package Open-with launch remains a manual release check. |
-| Actual application fullscreen | The scenario drives native F11, Escape, Space, and redirected background double-click input through the real `PresentationWindow`, covering blocked Escape, pause/resume, normal/fullscreen/normal, and maximized/fullscreen/maximized while checking the framed non-popup HWND contract after each restoration, idle cursor hiding, continued video presentation, and one advancing cubeb audio-output epoch; the augmented Windows scenario passes on 2026-08-26, while the explicit non-gating Linux run remains unresolved before its final assertion |
+| Actual application fullscreen | The scenario drives native F11, Escape, Space, and a client-center background double-click through `PresentationWindow`, covering blocked Escape, pause/resume, normal/fullscreen/normal and maximized/fullscreen/maximized. It checks the framed non-popup HWND after each restoration, continued video presentation and one advancing cubeb audio-output epoch. The Windows scenario passes on 2026-12-18. Cursor timing is tested in the QML shell and cursor shapes in the initial-window probe. The explicit non-gating Linux run remains unresolved before its final assertion |
 | Built application startup | The built Player executable has a registered no-window check for packaged QML and production type registration plus Windows-only real-window native-message and file-drop probes. The initial-window probe requires an unowned, non-child/non-popup, resizable and maximizable presentation HWND alongside the pre-presentation black fill. Those pass with QML-shell, positional-cardinality, playback, fullscreen, and fresh RelWithDebInfo install-tree QML startup; the current unsigned MSIX also builds. The 2026-08-09 user check confirms the visible white flash is gone in the then-current Windows desktop mode. The other SDR/HDR desktop mode remains a physical matrix gap; broader error/shutdown and installed-package activation scenarios remain missing. |
 | Recorded SDR/HDR/EDR runtime matrix | Windows and macOS physical matrices are not implemented; the available macOS screen reports current `1.0`, potential `2.0` headroom only |
 | Representative compressed-media scenarios | Deterministic Matroska/FFV1 software YUV, Matroska/H.264 D3D11VA NV12, D3D11VA Main10 HEVC/P010, and software-decoded Main10 HEVC PQ/HLG/HDR10+/Dolby Vision fixtures implemented; P012/P016 capture, broader profiles, and other hardware backends remain missing |

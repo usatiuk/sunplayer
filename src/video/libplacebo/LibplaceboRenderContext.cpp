@@ -122,12 +122,6 @@ LibplaceboTargetLuminance calculateLibplaceboTargetLuminance(pl_frame const& sou
     };
 }
 
-float libplaceboWorkingPeak(VideoColorTarget const& target) {
-    // Positive/unknown black is a target-relative ratio, independent of the
-    // source's coordinate white; the tiny known-zero sentinel is negligible.
-    return calculateLibplaceboTargetLuminance(pl_frame{}, target, PL_COLOR_SDR_WHITE).workingPeak();
-}
-
 LibplaceboRenderContext::LibplaceboRenderContext(LibplaceboGraphicsContext const& graphics) {
     if (!graphics.isValid()) {
         return;
@@ -189,12 +183,22 @@ bool LibplaceboRenderContext::renderWithPolicy(pl_frame const& source, pl_tex ta
     // LCMS-enabled system build cannot silently change cross-platform output.
     effectiveSource.icc = nullptr;
     effectiveSource.profile = {};
+    // libplacebo 387 reads scene peaks and averages even outside the selected
+    // metadata family. Dolby L1 and static PQ must not inherit HDR10+ guidance.
+    auto& hdr = effectiveSource.color.hdr;
+    if (metadata == PL_HDR_METADATA_CIE_Y || effectiveSourceMaximumNits) {
+        std::ranges::fill(hdr.scene_max, 0.0f);
+        hdr.scene_avg = 0.0f;
+        hdr.ootf = {};
+    }
     if (effectiveSourceMaximumNits) {
-        effectiveSource.color.hdr.max_luma = *effectiveSourceMaximumNits;
-        if (!std::isfinite(effectiveSource.color.hdr.min_luma) || effectiveSource.color.hdr.min_luma <= 0.0f ||
-            effectiveSource.color.hdr.min_luma > *effectiveSourceMaximumNits) {
-            effectiveSource.color.hdr.min_luma = PL_COLOR_HDR_BLACK;
+        hdr.max_pq_y = 0.0f;
+        hdr.avg_pq_y = 0.0f;
+        // A replacement peak must not make an invalid source floor look valid.
+        if (!(hdr.min_luma > 0.0f && hdr.min_luma < hdr.max_luma && hdr.min_luma < *effectiveSourceMaximumNits)) {
+            hdr.min_luma = PL_COLOR_HDR_BLACK;
         }
+        hdr.max_luma = *effectiveSourceMaximumNits;
     }
     pl_color_space_infer(&effectiveSource.color);
     if (!pl_color_transfer_is_hdr(effectiveSource.color.transfer)) {

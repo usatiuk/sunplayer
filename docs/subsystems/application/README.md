@@ -72,8 +72,8 @@ it requires two distinct video content revisions to reach the swapchain plus
 continued live Cubeb audio-master clock progress, then exits with a process
 result. `--fullscreen-smoke` uses the same production boundary to verify
 normal/fullscreen and maximized/fullscreen transitions, restoration, continued
-video and audio-clock presentation, native keyboard routing, and idle cursor
-hiding. These are test scenarios, not a general remote-control interface. The
+video and audio-clock presentation, native keyboard routing, and a background
+double-click. These are test scenarios, not a general remote-control interface. The
 fullscreen scenario is registered on Windows and run explicitly, non-gating,
 on Linux. One clean direct run passes on macOS, but it is not registered while
 live-desktop AppKit automation remains sensitive to concurrent input. There is no full
@@ -387,14 +387,15 @@ event boundary to enter and drop one local URL while both copy and move are
 offered; it requires copy acceptance and the exact session URL. A separate
 process check proves two positional paths fail rather than opening only the
 first. A second bounded real-window scenario verifies native
-keyboard/gesture routing, fullscreen state/restoration, cursor hiding, video
+keyboard/gesture routing, fullscreen state/restoration, video
 presentation after each transition, the framed non-popup HWND contract after
 normal and maximized restoration, and an unchanged advancing cubeb audio epoch.
 The initial Windows native-message probe verifies that same unowned,
 non-child/non-popup, resizable/maximizable contract before show alongside its
-black-background assertion. The augmented initial-window and fullscreen
-scenarios pass on Windows on 2026-08-26; the playback scenario retains its
-earlier passing evidence. On Linux, a prior video-only WSLg run verified
+black-background assertion. It also checks cursor hide/restore directly;
+QML shell tests cover idle timing without gating fullscreen on pointer state.
+The initial-window, playback and fullscreen scenarios passed on Windows
+on 2026-12-18. On Linux, a prior video-only WSLg run verified
 continued presentation and teardown once, while two attempts timed out on
 cursor convergence. The current audio-bearing explicit run ended in an
 unresolved buffer/configure protocol failure before its final assertion. WSLg

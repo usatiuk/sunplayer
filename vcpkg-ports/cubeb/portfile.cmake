@@ -1,8 +1,8 @@
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO mozilla/cubeb
-    REF ef47ae581df7c2f76058d554b3edde17f9ee7cba
-    SHA512 6415d55ee66bd50ec119c3c8f8c666dd2ff3bbef0498f0a0fd3b7f4ed564531b2649eb93fe45d7a89cf2f5967e3a7d031357be269ff0bba00cc3109f9f3a3cbc
+    REF a68c2574424a06f2058936b3e9aaca0c6cc655d3
+    SHA512 cb04698aee6829f9c574a3ced80b231f5aee70d3f19de43e9660a6e8e50250fd9a9c6d0723d2e7d374dc3d5b4a1bad16a495134ca061a69beb374869b7199386
     HEAD_REF master
     PATCHES
         fix-install-interface.patch

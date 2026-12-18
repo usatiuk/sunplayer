@@ -28,6 +28,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <private/qhighdpiscaling_p.h>
 #include <qpa/qwindowsysteminterface.h>
 
 #include "app/ApplicationError.h"
@@ -79,6 +80,17 @@ bool verifyWindowsFramedWindowContract(PresentationWindow& window, char const* s
     return passed;
 }
 
+bool verifyWindowCursor(PresentationWindow& window) {
+    window.setCursorHidden(true);
+    bool const hidden = window.cursorHidden() && window.cursor().shape() == Qt::BlankCursor;
+    window.setCursorHidden(false);
+    if (!hidden || window.cursorHidden() || window.cursor().shape() == Qt::BlankCursor) {
+        std::fprintf(stderr, "SunPlayer window cursor hide/restore failed\n");
+        return false;
+    }
+    return true;
+}
+
 bool verifyInitialWindowBackground(PresentationWindow& window) {
     HWND const windowHandle = reinterpret_cast<HWND>(window.winId());
     HDC const screenDeviceContext = GetDC(nullptr);
@@ -109,7 +121,7 @@ bool verifyInitialWindowBackground(PresentationWindow& window) {
     }
 
     bool const windowContractPassed = verifyWindowsFramedWindowContract(window, "initial");
-    bool const verificationPassed = passed && windowContractPassed;
+    bool const verificationPassed = passed && windowContractPassed && verifyWindowCursor(window);
     std::fprintf(verificationPassed ? stdout : stderr, "SunPlayer initial Windows window verification %s.\n",
                  verificationPassed ? "passed" : "failed");
     std::fflush(verificationPassed ? stdout : stderr);
@@ -134,8 +146,11 @@ void sendAutoRepeatKeyPress(PresentationWindow& window, Qt::Key key) {
     QCoreApplication::sendEvent(&window, &repeated);
 }
 
-void sendMouseDoubleClick(PresentationWindow& window, QPointF const& position) {
-    QPointF const globalPosition = window.mapToGlobal(position.toPoint());
+void doubleClickPlayerBackground(PresentationWindow& window) {
+    // Keep clear of the Back button and transport. QPA takes native coordinates.
+    QPointF const center(window.width() / 2.0, window.height() / 2.0);
+    QPointF const position = QHighDpi::toNativeLocalPosition(center, &window);
+    QPointF const globalPosition = QHighDpi::toNativeGlobalPosition(window.mapToGlobal(center), &window);
     QElapsedTimer eventClock;
     eventClock.start();
     ulong timestamp = static_cast<ulong>(eventClock.msecsSinceReference());
@@ -249,11 +264,9 @@ void startFullscreenSmokeScenario(QGuiApplication& app, PresentationWindow& wind
             << "error=" + window.mediaSession().errorMessage();
         std::fprintf(stderr,
                      "SunPlayer fullscreen smoke timed out: stage=%d, "
-                     "windowState=%d, presentedFrames=%llu, "
-                     "cursorHidden=%d, cursorShape=%d, blankingWindows=%lld\n",
+                     "windowState=%d, presentedFrames=%llu, blankingWindows=%lld\n",
                      static_cast<int>(state->stage), static_cast<int>(window.windowState()),
-                     static_cast<unsigned long long>(state->presentedFrames), window.cursorHidden() ? 1 : 0,
-                     static_cast<int>(window.cursor().shape()),
+                     static_cast<unsigned long long>(state->presentedFrames),
                      static_cast<long long>(otherDisplayBlankingWindowCount(window)));
         std::fflush(stderr);
         app.exit(EXIT_FAILURE);
@@ -278,8 +291,7 @@ void startFullscreenSmokeScenario(QGuiApplication& app, PresentationWindow& wind
         case FullscreenSmokeStage::InitialFrame: {
             auto const audio = window.mediaSession().currentAudioPresentation();
             if (!window.isExposed() || window.windowState() != Qt::WindowNoState || state->presentedFrames == 0 ||
-                !audio || !audio->valid || !audio->advancing || audio->presentedFrames == 0 || !window.cursorHidden() ||
-                window.cursor().shape() != Qt::BlankCursor) {
+                !audio || !audio->valid || !audio->advancing || audio->presentedFrames == 0) {
                 return;
             }
             state->initialAudioPresentedFrames = audio->presentedFrames;
@@ -303,8 +315,7 @@ void startFullscreenSmokeScenario(QGuiApplication& app, PresentationWindow& wind
             return;
         }
         case FullscreenSmokeStage::FullscreenFromNormal:
-            if (window.windowState() != Qt::WindowFullScreen || !window.cursorHidden() ||
-                window.cursor().shape() != Qt::BlankCursor || !hasNewFrame() ||
+            if (window.windowState() != Qt::WindowFullScreen || !hasNewFrame() ||
                 (window.otherDisplayBlankingAvailable() && !otherDisplayBlankingReady(window))) {
                 return;
             }
@@ -414,7 +425,7 @@ void startFullscreenSmokeScenario(QGuiApplication& app, PresentationWindow& wind
                 return;
             }
             waitForNextFrame();
-            sendMouseDoubleClick(window, QPointF(40.0, 40.0));
+            doubleClickPlayerBackground(window);
             state->stage = FullscreenSmokeStage::FullscreenFromMaximized;
             return;
         case FullscreenSmokeStage::FullscreenFromMaximized:

@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include <QLibraryInfo>
+#include <QVersionNumber>
 #include <QVulkanFunctions>
 #include <QVulkanInstance>
 #include <QWindow>
@@ -171,7 +173,7 @@ class VulkanGraphicsDeviceDomain final : public GraphicsDeviceDomain {
             return;
         }
         m_deviceFunctions = deviceFunctions;
-        // Qt 6.10 enables supported requested extensions. Mirror that exact
+        // Qt enables supported requested extensions. Mirror that exact
         // subset when importing its device; unsupported names remain optional.
         std::uint32_t extensionCount = 0;
         if (vulkanFunctions->vkEnumerateDeviceExtensionProperties(native->physDev, nullptr, &extensionCount, nullptr) !=
@@ -237,7 +239,7 @@ class VulkanGraphicsDeviceDomain final : public GraphicsDeviceDomain {
             qCCritical(sunplayerLogGraphics, "The selected Vulkan device lacks QRhi/libplacebo features");
             return;
         }
-        // Qt 6.10 enables every reported core 1.0-1.3 feature except these
+        // Qt enables every reported core 1.0-1.3 feature except these
         // two robustness options when it creates QRhi's device. Mirror that
         // exact enabled subset instead of claiming unsupported device state.
         enabledFeatures.features.robustBufferAccess = VK_FALSE;
@@ -366,16 +368,7 @@ class VulkanGraphicsDeviceDomain final : public GraphicsDeviceDomain {
             return false;
         }
 
-        bool hdr10 = false;
-        bool passThrough = false;
-        for (VkSurfaceFormatKHR const& format : formats) {
-            if (format.format != VK_FORMAT_A2B10G10R10_UNORM_PACK32) {
-                continue;
-            }
-            hdr10 = hdr10 || format.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT;
-            passThrough = passThrough || format.colorSpace == VK_COLOR_SPACE_PASS_THROUGH_EXT;
-        }
-        return hdr10 && passThrough;
+        return supportsWaylandHdr10(std::span(formats).first(formatCount), QLibraryInfo::version());
     }
 
     bool isValid() const { return m_rhi && m_vulkan && m_diagnostics.isValid() && m_libplacebo.isValid(); }
@@ -395,6 +388,21 @@ class VulkanGraphicsDeviceDomain final : public GraphicsDeviceDomain {
     std::uint32_t m_graphicsQueueFamily = 0;
 };
 } // namespace
+
+bool supportsWaylandHdr10(std::span<VkSurfaceFormatKHR const> formats, QVersionNumber const& qtVersion) {
+    // QRhi selects the first HDR10 match before looking for pass-through on
+    // that exact format. Once Linux requires Qt 6.11.1 or newer, drop the
+    // version check and A2R10 branch; keep the pass-through check for A2B10.
+    bool const acceptsA2R10 = qtVersion < QVersionNumber(6, 11, 1);
+    auto const selected = std::ranges::find_if(formats, [acceptsA2R10](VkSurfaceFormatKHR const& entry) {
+        return entry.colorSpace == VK_COLOR_SPACE_HDR10_ST2084_EXT &&
+               (entry.format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 ||
+                (acceptsA2R10 && entry.format == VK_FORMAT_A2R10G10B10_UNORM_PACK32));
+    });
+    return selected != formats.end() && std::ranges::any_of(formats, [selected](VkSurfaceFormatKHR const& entry) {
+               return entry.format == selected->format && entry.colorSpace == VK_COLOR_SPACE_PASS_THROUGH_EXT;
+           });
+}
 
 std::unique_ptr<GraphicsDeviceDomain> createVulkanGraphicsDeviceDomain(QWindow& window) {
     auto domain = std::make_unique<VulkanGraphicsDeviceDomain>(window);

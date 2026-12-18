@@ -31,7 +31,7 @@ cross-platform target:
 | --- | --- |
 | Operating system | Windows, Apple-Silicon macOS, and native-Wayland Linux |
 | Graphics domain | Factory-selected D3D11, Metal/MoltenVK, or Vulkan implementation owning QRhi, libplacebo state, execution synchronization, diagnostics, and device generation |
-| Presentation | Windows extended-linear sRGB/scRGB or SDR; macOS extended-linear sRGB EDR or assumed-sRGB SDR; Linux unmanaged piecewise-sRGB SDR, managed gamma-2.2 SDR, or managed 10-bit BT.2020/PQ HDR |
+| Presentation | Windows extended-linear sRGB/scRGB or SDR; macOS extended-linear sRGB EDR or explicitly tagged sRGB SDR; Linux unmanaged piecewise-sRGB SDR, managed gamma-2.2 SDR, or managed 10-bit BT.2020/PQ HDR |
 | Qt Quick | Redirected into an application-owned full-window RGBA16F texture with matching depth/stencil |
 | Video | Shared QRhi diagnostic, analytic libplacebo, or FFmpeg-frame libplacebo producer → direct target → display-targeted RGBA16F surface |
 | Display telemetry | Shared Qt/QRhi state plus Windows Advanced Color, macOS AppKit relative EDR headroom, and Wayland version-2 preferred surface descriptions |
@@ -43,17 +43,20 @@ tracked in [PLAN.md](PLAN.md). Known limitations are also collected in
 
 ## Composed Wayland color volume
 
-Managed PQ requires explicit luminances and declares its primary encoding as
-BT.2020/PQ with `(0,10000,203)` luminances. Optional
-`set_mastering_display_primaries` support additionally describes the
-already-mapped composition's gamut and zero-to-ceil(203 * working peak)
-luminance range. The working peak includes the mapper's black normalization
-(ADR 0039), rather than assuming it is exactly the nominal headroom H.
-Without mastering support, omit both mastering requests and retain the full
-primary volume; HDR remains supported.
-Include sRGB UI/subtitles and black letterboxing. P3 and other same-D65 gamut
-unions use BT.2020 with a conservative matrix-derived peak. Different white
-points retain the full transport volume; HDR Lab bypass permits the transport peak.
+Managed PQ uses perceptual intent and BT.2020/PQ with explicit `(0,10000,203)`
+luminances. For resolved headroom H (bounded by `10000/203`), the final
+composition peak is `round(203 * H)` nits. After blending video, subtitles and
+UI and converting to BT.2020, clamp each linear component to `[0, peak/203]`
+before PQ encoding. This includes unmapped HDR Lab patterns. Overshoots from
+black normalization or saturated highlights can clip at this boundary.
+
+If `set_mastering_display_primaries` is advertised, set only mastering
+luminance `(0, peak)`; omitted mastering primaries inherit BT.2020. Otherwise
+omit both requests and retain the full primary volume. The pixel bound is
+the same either way. Preferred gamut and white point still inform rendering,
+but cannot change the PQ declaration. For 600 nits at 150-nit desktop white,
+H is 4 and the declared composition peak is 812 nits, not 600 or 10000.
+
 One latest asynchronous description is prepared before visible frame submission
 and applied immediately before its matching buffer. No render-loop roundtrip or
 new swapchain is needed for volume changes. Rejection uses existing bounded SDR
@@ -408,7 +411,8 @@ screen change additionally marks the Metal presentation surface dirty. At the
 next render boundary, an unchanged swapchain format is reconfigured in place
 so QRhi reapplies its extended-linear sRGB color space and EDR declaration;
 video, Quick, compositor, and device resources remain intact.
-[The pinned Qt source and native evidence are recorded here.](../../research/2026-08-02-qt-metal-edr-screen-transition.md)
+[Earlier native screen-transition evidence](../../research/2026-08-02-qt-metal-edr-screen-transition.md)
+predates the explicit SDR declaration below.
 
 [ADR 0016](../../decisions/0016-reconcile-output-changes-semantically.md)
 is implemented: native events trigger a latest-state refresh, semantic target
@@ -438,9 +442,18 @@ otherwise it selects SDR. EDR is display-referred extended-linear sRGB:
 component value `1.0` is current SDR white, values above it request available
 EDR headroom, and ColorSync owns the final display-profile conversion. SunPlayer
 does not infer an absolute SDR-white luminance from the relative AppKit values
-and does not add a second display ICC transform. The existing SDR path assumes
-sRGB; its native layer/profile declaration remains a
-[deferred limitation](../../DEFERRED.md).
+and does not add a second display ICC transform.
+
+Before acquiring a drawable, SunPlayer compares the Metal content layer's
+color space and EDR flag with the configured swapchain and repairs only
+mismatches. SDR requires sRGB with EDR disabled; FP16 EDR requires extended
+linear sRGB with EDR enabled, even at current headroom 1.
+[Qt 6.12.1 Metal](https://github.com/qt/qtbase/blob/v6.12.1/src/gui/rhi/qrhimetal.mm#L6915-L6952)
+sets both properties for HDR but does not restore SDR. [Cocoa backing
+updates](https://github.com/qt/qtbase/blob/v6.12.1/src/plugins/platforms/cocoa/qnsview_drawing.mm#L208-L254)
+can also replace the layer color space without a swapchain format change.
+This declares the composed pixels, not the physical display profile; it
+does not add wide-gamut SDR output.
 
 Linux leaves Qt's requested Wayland color space unset. With the complete
 version-2 parametric/perceptual/sRGB/gamma-2.2 capability set, SunPlayer owns one
@@ -465,12 +478,16 @@ See [ADR 0032](../../decisions/0032-support-display-primary-wayland-sdr.md).
 
 Named BT.2020, PQ and explicit luminances additionally permit managed HDR
 when the latest preferred display description reports usable HDR headroom.
-Mastering support is optional: advertise the tighter composed target volume
+Mastering support is optional: advertise the composed luminance bound
 when available, otherwise use the full primary volume.
 PQ primary luminances are explicitly `(0,10000,203)` to include zero black.
 SunPlayer applies a ready BT.2020/PQ description to the existing `wl_surface`,
-requires QRhi's `HDR10` plus raw Vulkan RGB10A2/HDR10 and RGB10A2/pass-through
-pairs, and emits the matching final encoding. Moving to an SDR output selects
+requires QRhi's `HDR10` and Vulkan pass-through for the **first** HDR10
+format QRhi would choose, and emits the matching final encoding. Qt 6.10.2
+through 6.11.0 accept A2B10G10R10 and A2R10G10B10 UNORM; from 6.11.1
+the inspected backend accepts only A2B10G10R10. Use the runtime Qt version,
+not the build host's version, and never combine capabilities of two formats.
+Moving to an SDR output selects
 display-primary gamma-2.2 SDR when supported, otherwise the canonical managed
 sRGB description. Moving to HDR can select PQ again. The existing queued
 render-safe transition changes the declaration and buffer format while
@@ -481,6 +498,8 @@ If HDR format validation, render-pass creation, swapchain creation, or later
 resize fails without device loss, the queued render-safe path changes pending
 surface state and the swapchain to managed display-primary gamma-2.2 SDR
 when supported, otherwise the canonical managed-sRGB SDR tuple.
+This is the requested SDR tuple; the HDR gate does not verify
+[QRhi's SDR selection on unusual format lists](../../research/2026-12-18-presentation-contracts.md#qt-presentation-checks).
 It prepares the SDR frame first and sends the description immediately before
 present, so the first SDR buffer commit applies matching pixels and description
 together without an intervening Qt event-loop turn.
@@ -783,8 +802,9 @@ the responsibility-qualified path so dependencies remain visible.
 
 ## Verification
 
-The configured Debug target builds successfully with Qt 6.11.1 and MSVC after
-initializing the Visual Studio developer environment. Pure presentation-target,
+The earlier Debug checkpoint built with Qt 6.11.1 and MSVC. Current native
+acceptance is tracked in the [December plan](../../plans/cross-cutting/2026-12-18-dependency-upgrades.md).
+Pure presentation-target,
 viewport, rendered-surface reuse, and target-diagnostic policy have automated
 coverage. A headless real D3D11 QRhi test creates the production graphics
 domain, drives both diagnostic producers through the shared interface, renders
