@@ -588,6 +588,9 @@ endif ()
 set_source_files_properties(src/app/Main.qml PROPERTIES
         QT_RESOURCE_ALIAS Main.qml
 )
+set_source_files_properties(src/app/AppBusyIndicator.qml PROPERTIES
+        QT_RESOURCE_ALIAS AppBusyIndicator.qml
+)
 set_source_files_properties(src/app/AppScrollBar.qml PROPERTIES
         QT_RESOURCE_ALIAS AppScrollBar.qml
 )
@@ -666,6 +669,7 @@ qt_add_qml_module(sunplayer
         src/app/pages/PlayerPage.qml
         src/app/pages/JellyfinPage.qml
         src/app/pages/JellyfinPoster.qml
+        src/app/AppBusyIndicator.qml
         src/app/AppScrollBar.qml
         src/app/pages/JellyfinShelf.qml
         src/app/pages/JellyfinDetail.qml

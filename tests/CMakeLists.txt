@@ -202,6 +202,10 @@ set_source_files_properties(../src/app/Main.qml PROPERTIES
         QT_RESOURCE_ALIAS Main.qml
         QT_QML_SKIP_CACHEGEN TRUE
 )
+set_source_files_properties(../src/app/AppBusyIndicator.qml PROPERTIES
+        QT_RESOURCE_ALIAS AppBusyIndicator.qml
+        QT_QML_SKIP_CACHEGEN TRUE
+)
 set_source_files_properties(../src/app/AppScrollBar.qml PROPERTIES
         QT_RESOURCE_ALIAS AppScrollBar.qml
         QT_QML_SKIP_CACHEGEN TRUE
@@ -284,6 +288,7 @@ qt_add_qml_module(sunplayer_qml_shell_tests
         ../src/app/pages/HdrLabPage.qml
         ../src/app/pages/JellyfinPage.qml
         ../src/app/pages/JellyfinPoster.qml
+        ../src/app/AppBusyIndicator.qml
         ../src/app/AppScrollBar.qml
         ../src/app/pages/JellyfinShelf.qml
         ../src/app/pages/JellyfinDetail.qml

@@ -537,7 +537,7 @@ VideoPage {
             anchors.margins: 12
             spacing: 6
 
-            BusyIndicator {
+            AppBusyIndicator {
                 objectName: "playbackActivityIndicator"
                 Layout.alignment: Qt.AlignHCenter
                 running: playbackActivityState.visible
@@ -564,7 +564,7 @@ VideoPage {
             && !root.session.seeking
         spacing: 14
 
-        BusyIndicator {
+        AppBusyIndicator {
             objectName: "openingIndicator"
             Layout.alignment: Qt.AlignHCenter
             running: parent.visible
@@ -586,7 +586,7 @@ VideoPage {
         }
     }
 
-    BusyIndicator {
+    AppBusyIndicator {
         id: bufferingIndicator
         objectName: "bufferingIndicator"
 

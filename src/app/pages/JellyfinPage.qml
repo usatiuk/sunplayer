@@ -86,7 +86,7 @@ VideoPage {
                     Layout.fillWidth: true
                     visible: !root.browser.authenticated
                 }
-                BusyIndicator {
+                AppBusyIndicator {
                     objectName: "jellyfinIndicator"
                     running: root.browser.busy
                     visible: running

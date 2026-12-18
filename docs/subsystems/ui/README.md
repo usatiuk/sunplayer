@@ -252,7 +252,10 @@ updates cannot create seek loops; while pressed, the current-time label follows
 the selected slider position. Preparing and seeking use one subtle dark-backed
 activity overlay with a visible spinner above readable status text.
 Opening, preparing, seeking, buffering and Jellyfin all use the stock
-`BusyIndicator` at the active Qt Quick Controls style's default size.
+`BusyIndicator` at the active Qt Quick Controls style's default size. On Linux
+only, `AppBusyIndicator` sets light foregrounds for Fusion (`palette.text`)
+and Basic (`palette.dark`) because the desktop may supply a light palette
+over these dark surfaces. Windows and macOS retain the stock palette.
 Buffering keeps the frame, shows only a centered spinner, and does not summon
 the transport. Explicit user play intent means Buffering still offers Pause
 when the user reveals the controls, and a pause made during an interruption
@@ -541,7 +544,7 @@ Quick Windows style in Qt 6.11.1 explicitly uses light appearance. Linux/macOS
 retain their default Quick styles; Linux appearance override support depends on
 the platform-theme plugin. QWidget dialogs retain their platform widget style
 and receive the app-wide appearance request; OS-owned pickers may keep their
-own behavior. No per-control theme or palette machinery is added. See the
+own behavior. The dark appearance request does not override the global palette. See the
 [dark-appearance plan](../../plans/ui/2026-10-18-dark-appearance.md).
 
 The browser, idle Open video canvas and custom title bar use dark grey

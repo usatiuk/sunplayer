@@ -1330,6 +1330,19 @@ void AppShellTest::publishesActiveViewport() {
     QTRY_VERIFY(imagesReady());
     QVERIFY(snapshot(QStringLiteral("jellyfin-season-640")));
     QCOMPARE(qmlWarnings.size(), 0);
+
+    // A light desktop palette can reach the dark canvas despite our dark appearance request.
+    for (QString const& role : {QStringLiteral("palette.text"), QStringLiteral("palette.dark")}) {
+        QVERIFY(QQmlProperty(rootItem, role).write(QColor(Qt::black)));
+        for (auto* indicator : {openingIndicator, playbackActivityIndicator, bufferingIndicator, jellyfinIndicator}) {
+            QColor const color = QQmlProperty(indicator, role).read().value<QColor>();
+#ifdef Q_OS_LINUX
+            QVERIFY2(color.lightnessF() > 0.8, qPrintable(indicator->objectName() + u' ' + role));
+#else
+            QCOMPARE(color, QColor(Qt::black));
+#endif
+        }
+    }
 }
 
 void AppShellTest::transportButtonShowsKeyboardFocus() {

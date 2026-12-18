@@ -1150,8 +1150,10 @@ remain hidden on non-Windows platforms.
 Shell tests compare main Open video/Jellyfin and Sign in button palettes to an
 unparented stock control, catching unwanted inherited foreground overrides.
 They also check stock spinner sizing during opening, preparation, seeking,
-buffering and Jellyfin sign-in. These offscreen tests do not verify native macOS
-animation or spinner contrast on a Wayland desktop that retains a light palette.
+buffering and Jellyfin sign-in. With dark foregrounds inherited from a simulated
+light desktop palette, all four indicators must use light Fusion and Basic
+foregrounds on Linux and preserve inheritance elsewhere. These offscreen tests
+do not verify native macOS animation or actual desktop rendering.
 Hosted Windows additionally runs the shipped FluentWinUI3 style. Linux Basic/Fusion results
 do not establish native Windows rendering. Jellyfin connection-refused coverage
 checks a real failed TCP connection produces the Qt error category, not HTTP 0.
