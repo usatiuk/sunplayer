@@ -109,6 +109,22 @@ and [presentation research](../../research/2026-12-18-presentation-contracts.md)
   `parallel-{build,lint,ctest,results}.log`. The speed comparison includes
   both the split and parallel scheduling; plain CTest can still run serially.
 
+## AppImage tool refresh
+
+[CI on 16a5911](https://github.com/usatiuk/sunplayer/actions/runs/50376793760)
+passed the Ubuntu build and tests. The separate Docker builder rejected two
+changed continuous-release assets before compiling SunPlayer. Both were
+published by the upstream GitHub Actions bot:
+
+* [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy/commit/07333c6e942c7d71782b66be924c5d867f9dfdfc):
+  x86-64 asset 817816807, updated December 1.
+* [appimagetool](https://github.com/AppImage/appimagetool/commit/11d54c9acc7f246df1398050a4b880314ac76862):
+  x86-64 asset 715388534, updated November 6.
+
+Downloaded all six tools from the Dockerfile URLs and verified each against
+GitHub's asset digest. Only those two pins changed. `sha256sum --check`
+passed for all six; the builder still rejects unexpected downloads.
+
 ## Remaining verification
 
 - [ ] Verify Release/MSIX dependency closure, notices and installed playback.
