@@ -44,10 +44,10 @@ qt_add_executable(sunplayer_subtitle_settings_tests
         ../src/subtitles/SubtitleAppearance.h
 )
 
-qt_add_executable(sunplayer_settings_dialog_tests
-        unit/app/tst_SettingsDialog.cpp
-        ../src/app/SettingsDialog.cpp
-        ../src/app/SettingsDialog.h
+qt_add_executable(sunplayer_settings_window_tests
+        unit/app/tst_SettingsWindow.cpp
+        ../src/app/SettingsWindow.cpp
+        ../src/app/SettingsWindow.h
         ../src/subtitles/SubtitleSettings.cpp
         ../src/subtitles/SubtitleSettings.h
         ../src/subtitles/SubtitleAppearance.h
@@ -326,7 +326,7 @@ target_include_directories(sunplayer_subtitle_settings_tests
         "${CMAKE_CURRENT_SOURCE_DIR}/../src"
 )
 
-target_include_directories(sunplayer_settings_dialog_tests
+target_include_directories(sunplayer_settings_window_tests
         PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../src"
 )
@@ -444,7 +444,7 @@ target_link_libraries(sunplayer_subtitle_settings_tests
         Qt6::Test
 )
 
-target_link_libraries(sunplayer_settings_dialog_tests
+target_link_libraries(sunplayer_settings_window_tests
         PRIVATE
         Qt6::Test
         Qt6::Widgets
@@ -642,7 +642,7 @@ if (WIN32)
             sunplayer_application_log_tests
             sunplayer_application_settings_tests
             sunplayer_subtitle_settings_tests
-            sunplayer_settings_dialog_tests
+            sunplayer_settings_window_tests
             sunplayer_support_tests
             sunplayer_local_media_drop_tests
             sunplayer_controlled_audio_sink_tests
@@ -699,8 +699,8 @@ add_test(
 )
 
 add_test(
-        NAME settings-dialog
-        COMMAND sunplayer_settings_dialog_tests
+        NAME settings-window
+        COMMAND sunplayer_settings_window_tests
 )
 
 add_test(
@@ -910,7 +910,7 @@ set_tests_properties(
         application-log
         application-settings
         subtitle-settings
-        settings-dialog
+        settings-window
         local-media-drop
         rendered-video-surface
         video-viewport

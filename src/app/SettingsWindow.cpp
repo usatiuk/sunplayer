@@ -1,11 +1,10 @@
-#include "app/SettingsDialog.h"
+#include "app/SettingsWindow.h"
 
 #include <vector>
 
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
-#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
@@ -47,10 +46,9 @@ QWidget* sliderRow(QSlider*& slider, QSpinBox*& spin, QWidget* parent) {
 }
 } // namespace
 
-SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleSettings(subtitleSettings) {
+SettingsWindow::SettingsWindow(SubtitleSettings& subtitleSettings) : m_subtitleSettings(subtitleSettings) {
     setWindowTitle(tr("Settings"));
     setWindowIcon(QGuiApplication::windowIcon());
-    setWindowModality(Qt::WindowModal);
     resize(760, 680);
 
     auto* const rootLayout = new QVBoxLayout(this);
@@ -101,7 +99,7 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
     m_preferHdr10Plus->setObjectName(QStringLiteral("settingsPreferHdr10Plus"));
     m_preferHdr10Plus->setToolTip(tr("When a video contains both formats, use HDR10+ instead of Dolby Vision."));
     advancedLayout->addRow(QString(), m_preferHdr10Plus);
-    connect(m_preferHdr10Plus, &QCheckBox::toggled, this, &SettingsDialog::preferHdr10PlusEdited);
+    connect(m_preferHdr10Plus, &QCheckBox::toggled, this, &SettingsWindow::preferHdr10PlusEdited);
 
     m_toneMapping = new QComboBox(advancedControls);
     m_toneMapping->setObjectName(QStringLiteral("settingsToneMapping"));
@@ -132,7 +130,7 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
     m_absolutePq->setToolTip(tr("Map PQ, HDR10+ and Dolby Vision to physical display luminance. "
                                 "Tone mapping still applies; SDR and HLG are unchanged."));
     advancedLayout->addRow(QString(), m_absolutePq);
-    connect(m_absolutePq, &QCheckBox::toggled, this, &SettingsDialog::absolutePqEnabledEdited);
+    connect(m_absolutePq, &QCheckBox::toggled, this, &SettingsWindow::absolutePqEnabledEdited);
     m_absolutePqStatus =
         new QLabel(tr("Absolute PQ is unavailable on this output; adaptive rendering is active."), advancedControls);
     m_absolutePqStatus->setObjectName(QStringLiteral("settingsAbsolutePqStatus"));
@@ -374,15 +372,11 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
     m_applicationLayout->addWidget(m_hideJellyfin);
     m_applicationLayout->addStretch();
     m_tabs->addTab(applicationPage, tr("Application"));
-    connect(m_hideJellyfin, &QCheckBox::toggled, this, &SettingsDialog::jellyfinHiddenEdited);
-
-    auto* const buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
-    connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    rootLayout->addWidget(buttons);
+    connect(m_hideJellyfin, &QCheckBox::toggled, this, &SettingsWindow::jellyfinHiddenEdited);
 
     connect(m_volumeSlider, &QSlider::valueChanged, this, [this](int value) { emit volumeEdited(value / 100.0); });
     connect(m_volumeSpin, &QSpinBox::valueChanged, this, [this](int value) { emit volumeEdited(value / 100.0); });
-    connect(m_blankOtherDisplays, &QCheckBox::toggled, this, &SettingsDialog::blankOtherDisplaysEdited);
+    connect(m_blankOtherDisplays, &QCheckBox::toggled, this, &SettingsWindow::blankOtherDisplaysEdited);
 
     connect(authoredPreset, &QPushButton::clicked, &m_subtitleSettings, &SubtitleSettings::applyAsAuthored);
     connect(contrastPreset, &QPushButton::clicked, &m_subtitleSettings, &SubtitleSettings::applyHighContrast);
@@ -392,7 +386,9 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
         m_subtitleSettings.setAppearanceMode(index == 1 ? SubtitleSettings::CustomAppearance
                                                         : SubtitleSettings::AuthoredAppearance);
     });
-    connect(m_textColor, &QPushButton::clicked, this, &SettingsDialog::chooseTextColor);
+    connect(m_textColor, &QPushButton::clicked, this, [this] {
+        chooseColor(tr("Subtitle text color"), m_subtitleSettings.textColor(), &SubtitleSettings::setTextColor);
+    });
     connect(m_textOpacity, &QSpinBox::valueChanged, this,
             [this](int value) { m_subtitleSettings.setTextOpacity(value / 100.0); });
     connect(whiteText, &QPushButton::clicked, this, [this] {
@@ -404,7 +400,10 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
         m_subtitleSettings.setTextOpacity(1.0);
     });
     connect(m_backgroundEnabled, &QCheckBox::toggled, &m_subtitleSettings, &SubtitleSettings::setBackgroundEnabled);
-    connect(m_backgroundColor, &QPushButton::clicked, this, &SettingsDialog::chooseBackgroundColor);
+    connect(m_backgroundColor, &QPushButton::clicked, this, [this] {
+        chooseColor(tr("Subtitle background color"), m_subtitleSettings.backgroundColor(),
+                    &SubtitleSettings::setBackgroundColor);
+    });
     connect(m_backgroundOpacity, &QSpinBox::valueChanged, this,
             [this](int value) { m_subtitleSettings.setBackgroundOpacity(value / 100.0); });
     connect(m_backgroundPreset, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -418,7 +417,9 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
     });
     connect(m_edgeStyle, &QComboBox::currentIndexChanged, this,
             [this](int index) { m_subtitleSettings.setEdgeStyle(static_cast<SubtitleSettings::EdgeStyle>(index)); });
-    connect(m_edgeColor, &QPushButton::clicked, this, &SettingsDialog::chooseEdgeColor);
+    connect(m_edgeColor, &QPushButton::clicked, this, [this] {
+        chooseColor(tr("Subtitle edge color"), m_subtitleSettings.edgeColor(), &SubtitleSettings::setEdgeColor);
+    });
     connect(m_edgeOpacity, &QSpinBox::valueChanged, this,
             [this](int value) { m_subtitleSettings.setEdgeOpacity(value / 100.0); });
     connect(m_sizeMode, &QComboBox::currentIndexChanged, this, [this](int index) {
@@ -441,26 +442,35 @@ SettingsDialog::SettingsDialog(SubtitleSettings& subtitleSettings) : m_subtitleS
             [this](int value) { m_subtitleSettings.setOverallOpacity(value / 100.0); });
     connect(m_overallOpacitySpin, &QSpinBox::valueChanged, this,
             [this](int value) { m_subtitleSettings.setOverallOpacity(value / 100.0); });
-    connect(&m_subtitleSettings, &SubtitleSettings::settingsChanged, this, &SettingsDialog::refreshSubtitles);
+    connect(&m_subtitleSettings, &SubtitleSettings::settingsChanged, this, &SettingsWindow::refreshSubtitles);
 
     refreshSubtitles();
     setPlaybackState({});
 }
 
-void SettingsDialog::addApplicationSection(QWidget& section) {
+void SettingsWindow::addApplicationSection(QWidget& section) {
     m_applicationLayout->insertWidget(m_applicationLayout->count() - 1, &section);
 }
 
-void SettingsDialog::setJellyfinHidden(bool hidden) {
+void SettingsWindow::setJellyfinHidden(bool hidden) {
     QSignalBlocker const blocker(m_hideJellyfin);
     m_hideJellyfin->setChecked(hidden);
 }
 
-void SettingsDialog::showPage(int page) {
+void SettingsWindow::showPage(int page) {
     m_tabs->setCurrentIndex(page == SubtitlesPage || page == ApplicationPage ? page : PlaybackPage);
+    if (isMinimized()) {
+        setWindowState(windowState() & ~Qt::WindowMinimized);
+    }
+    if (isVisible()) {
+        raise();
+        activateWindow();
+    } else {
+        show();
+    }
 }
 
-void SettingsDialog::setPlaybackState(PlaybackState const& state) {
+void SettingsWindow::setPlaybackState(PlaybackState const& state) {
     QSignalBlocker const sliderBlocker(m_volumeSlider);
     QSignalBlocker const spinBlocker(m_volumeSpin);
     QSignalBlocker const blankingBlocker(m_blankOtherDisplays);
@@ -505,7 +515,7 @@ void SettingsDialog::setPlaybackState(PlaybackState const& state) {
     m_blankOtherDisplays->setChecked(state.blankingEnabled);
 }
 
-void SettingsDialog::refreshSubtitles() {
+void SettingsWindow::refreshSubtitles() {
     QList<QObject*> const controls{
         m_appearanceMode,    m_textOpacity,        m_backgroundEnabled,
         m_backgroundOpacity, m_backgroundPreset,   m_edgeStyle,
@@ -576,37 +586,19 @@ void SettingsDialog::refreshSubtitles() {
     m_warning->setVisible(!warning.isEmpty());
 }
 
-void SettingsDialog::chooseTextColor() {
-    QColor const original = m_subtitleSettings.textColor();
-    QColorDialog dialog(original, this);
-    dialog.setWindowTitle(tr("Subtitle text color"));
-    connect(&dialog, &QColorDialog::currentColorChanged, &m_subtitleSettings, &SubtitleSettings::setTextColor);
-    if (dialog.exec() != QDialog::Accepted) {
-        m_subtitleSettings.setTextColor(original);
-    }
+void SettingsWindow::chooseColor(QString const& title, QColor original, void (SubtitleSettings::*setColor)(QColor)) {
+    auto* const picker = new QColorDialog(this);
+    // The native Cocoa panel cannot be modal to Settings alone.
+    picker->setOption(QColorDialog::DontUseNativeDialog);
+    picker->setAttribute(Qt::WA_DeleteOnClose);
+    picker->setWindowTitle(title);
+    picker->setCurrentColor(original);
+    connect(picker, &QColorDialog::currentColorChanged, &m_subtitleSettings, setColor);
+    connect(picker, &QDialog::rejected, this, [this, setColor, original] { (m_subtitleSettings.*setColor)(original); });
+    picker->open();
 }
 
-void SettingsDialog::chooseBackgroundColor() {
-    QColor const original = m_subtitleSettings.backgroundColor();
-    QColorDialog dialog(original, this);
-    dialog.setWindowTitle(tr("Subtitle background color"));
-    connect(&dialog, &QColorDialog::currentColorChanged, &m_subtitleSettings, &SubtitleSettings::setBackgroundColor);
-    if (dialog.exec() != QDialog::Accepted) {
-        m_subtitleSettings.setBackgroundColor(original);
-    }
-}
-
-void SettingsDialog::chooseEdgeColor() {
-    QColor const original = m_subtitleSettings.edgeColor();
-    QColorDialog dialog(original, this);
-    dialog.setWindowTitle(tr("Subtitle edge color"));
-    connect(&dialog, &QColorDialog::currentColorChanged, &m_subtitleSettings, &SubtitleSettings::setEdgeColor);
-    if (dialog.exec() != QDialog::Accepted) {
-        m_subtitleSettings.setEdgeColor(original);
-    }
-}
-
-void SettingsDialog::updateColorButton(QPushButton& button, QColor const& color) {
+void SettingsWindow::updateColorButton(QPushButton& button, QColor const& color) {
     QString const hex = color.name(QColor::HexRgb).toUpper();
     button.setText(hex);
     button.setAccessibleDescription(tr("Current color %1").arg(hex));

@@ -513,8 +513,8 @@ qt_add_executable(sunplayer
         src/app/main.cpp
         src/app/PresentationSettings.cpp
         src/app/PresentationSettings.h
-        src/app/SettingsDialog.cpp
-        src/app/SettingsDialog.h
+        src/app/SettingsWindow.cpp
+        src/app/SettingsWindow.h
         src/app/PresentationWindow.cpp
         src/app/PresentationWindow.h
         src/app/SupportController.cpp

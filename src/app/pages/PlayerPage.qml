@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Controls.Basic as Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 
@@ -538,18 +537,10 @@ VideoPage {
             anchors.margins: 12
             spacing: 6
 
-            Basic.BusyIndicator {
+            BusyIndicator {
                 objectName: "playbackActivityIndicator"
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: 44
-                Layout.preferredHeight: 44
-                Layout.minimumWidth: 44
-                Layout.minimumHeight: 44
-                Layout.maximumWidth: 44
-                Layout.maximumHeight: 44
-                padding: 2
                 running: playbackActivityState.visible
-                palette.dark: "white"
             }
 
             Label {
@@ -600,8 +591,6 @@ VideoPage {
         objectName: "bufferingIndicator"
 
         anchors.centerIn: parent
-        width: 32
-        height: 32
         visible: root.frameReady
             && root.session.playRequested
             && root.session.playbackInterruption === MediaSession.Buffering

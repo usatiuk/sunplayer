@@ -1,7 +1,7 @@
 #pragma once
 
 #include <QColor>
-#include <QDialog>
+#include <QWidget>
 
 #include "video/DecodedVideoSource.h"
 
@@ -12,11 +12,10 @@ class QPushButton;
 class QSlider;
 class QSpinBox;
 class QTabWidget;
-class QWidget;
 class QVBoxLayout;
 class SubtitleSettings;
 
-class SettingsDialog final : public QDialog {
+class SettingsWindow final : public QWidget {
     Q_OBJECT
 
   public:
@@ -26,7 +25,7 @@ class SettingsDialog final : public QDialog {
         ApplicationPage = 2,
     };
 
-    explicit SettingsDialog(SubtitleSettings& subtitleSettings);
+    explicit SettingsWindow(SubtitleSettings& subtitleSettings);
 
     struct PlaybackState {
         qreal volume = 1.0;
@@ -56,9 +55,7 @@ class SettingsDialog final : public QDialog {
 
   private:
     void refreshSubtitles();
-    void chooseTextColor();
-    void chooseBackgroundColor();
-    void chooseEdgeColor();
+    void chooseColor(QString const& title, QColor original, void (SubtitleSettings::*setColor)(QColor));
     void updateColorButton(QPushButton& button, QColor const& color);
 
     SubtitleSettings& m_subtitleSettings;

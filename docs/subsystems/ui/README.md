@@ -54,9 +54,14 @@ Player menus disable opening/closing transitions and use implicit height, so
 Qt can fit long track lists to the window and enable scrolling. This avoids
 Fluent's height-animation layout hang and explicit-height clipping.
 
-The active and idle overflow menu also opens a window-modal native Qt Widgets
-Settings dialog, matching the existing About/support surface. Its Playback tab
-shares canonical volume and display-blanking owners. Its Subtitles tab exposes
+The active and idle overflow menus open one independent, non-modal Qt Widgets
+Settings window. It can sit beside the player without blocking playback controls
+or staying above the video. Reopening it selects the requested tab and asks the
+window manager to restore and activate the existing window. On Wayland the
+compositor decides whether to grant activation. Subtitle color pickers use
+Qt's asynchronous widget dialog, modal only to Settings, because the native
+macOS color panel cannot provide that scope. The Playback tab shares canonical
+volume and display-blanking owners. The Subtitles tab exposes
 authored/high-contrast/large-text presets plus unrestricted RGB colors,
 component opacity, background and edge choices, 50–200% scale, bottom-to-top
 position, brightness, overall opacity, and reset. The subtitle submenu opens that tab
@@ -246,6 +251,8 @@ timeline sends only interactive moves back to the session, so backend position
 updates cannot create seek loops; while pressed, the current-time label follows
 the selected slider position. Preparing and seeking use one subtle dark-backed
 activity overlay with a visible spinner above readable status text.
+Opening, preparing, seeking, buffering and Jellyfin all use the stock
+`BusyIndicator` at the active Qt Quick Controls style's default size.
 Buffering keeps the frame, shows only a centered spinner, and does not summon
 the transport. Explicit user play intent means Buffering still offers Pause
 when the user reveals the controls, and a pause made during an interruption
@@ -345,8 +352,10 @@ player preferences or production presentation state.
 
 The shell scenario requests dark appearance and runs with Basic and Fusion styles
 (and FluentWinUI3 on hosted Windows) to exercise their distinct
-switch label roles. It covers the idle overflow action's light palette and
-Tab-reason focus, plus focus highlights on custom transport/window controls.
+switch label roles. It checks that preparing, seeking, buffering and Jellyfin
+loading follow the opening indicator's style-provided size. It covers the idle
+overflow action's light palette and Tab-reason focus, plus focus highlights on
+custom transport/window controls.
 Native Windows/macOS rendering and full keyboard traversal still need desktop
 validation. See the [control contrast research](../../research/2026-10-17-qt-control-contrast.md)
 for the style contracts and rejected alternatives.

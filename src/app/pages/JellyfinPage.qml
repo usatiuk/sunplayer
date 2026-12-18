@@ -87,10 +87,9 @@ VideoPage {
                     visible: !root.browser.authenticated
                 }
                 BusyIndicator {
+                    objectName: "jellyfinIndicator"
                     running: root.browser.busy
                     visible: running
-                    implicitWidth: 28
-                    implicitHeight: 28
                 }
                 Button {
                     text: qsTr("Refresh")

@@ -129,7 +129,7 @@ class PresentationWindow : public QWindow {
     std::unique_ptr<class ActiveVideoSource> m_activeVideoSource;
     std::unique_ptr<class VideoViewportState> m_videoViewport;
     std::unique_ptr<class SubtitleSettings> m_subtitleSettings;
-    QPointer<class SettingsDialog> m_settingsDialog;
+    QPointer<class SettingsWindow> m_settingsWindow;
     std::unique_ptr<class RhiPresentationEngine> m_engine;
     PresentationSurfaceContract m_surfaceContract;
     PresentationSurfaceController* m_surfaceController = nullptr;

@@ -1091,9 +1091,12 @@ identity, fresh movie details, partial feed failure and auth clearing. QML shell
 tests check CSD-safe control bounds, local/Jellyfin/direct-launch Back behavior,
 login without a video viewport, and Hide Jellyfin entry/history/return navigation
 without interrupting playback. `application-settings` covers visibility preference
-round trips and invalid values; `settings-dialog` covers the shared Application
-tab, live editing and platform-section ownership. The inserted-widget test does
-not execute Linux updater policy on Windows. Populated Basic/Fusion snapshots cover home
+round trips and invalid values; `settings-window` covers the non-modal top-level
+window, Qt minimized-state handling, the shared Application tab, live editing,
+color picker modality and platform-section ownership. Desktop checks should
+confirm that playback remains interactive with Settings beside the player and
+that reopening Settings requests focus on the intended tab. The inserted-widget
+test does not execute Linux updater policy on Windows. Populated Basic/Fusion snapshots cover home
 at 1280/800 px, movie/show/season galleries at 800 px, and compact season details
 at 640 px, with synthetic artwork served through the real image provider.
 Season fixtures inherit the show's backdrop using the server's parent image
@@ -1141,11 +1144,14 @@ emitting its command signals covers downstream routing only. See the
 Jellyfin logical-Up coverage distinguishes ancestor navigation from same-level
 visit history. Home selections exercise real ancestor-array responses, grouped
 views whose IDs differ from physical libraries, and a delayed ancestor reply
-after media cancellation. Settings-dialog coverage asserts that Windows PQ rows
+after media cancellation. Settings-window coverage asserts that Windows PQ rows
 remain hidden on non-Windows platforms.
 
 Shell tests compare main Open video/Jellyfin and Sign in button palettes to an
 unparented stock control, catching unwanted inherited foreground overrides.
+They also check stock spinner sizing during opening, preparation, seeking,
+buffering and Jellyfin sign-in. These offscreen tests do not verify native macOS
+animation or spinner contrast on a Wayland desktop that retains a light palette.
 Hosted Windows additionally runs the shipped FluentWinUI3 style. Linux Basic/Fusion results
 do not establish native Windows rendering. Jellyfin connection-refused coverage
 checks a real failed TCP connection produces the Qt error category, not HTTP 0.

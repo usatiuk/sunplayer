@@ -31,7 +31,7 @@
 #include "app/ApplicationSettings.h"
 #include "app/LocalMediaDrop.h"
 #include "app/PresentationSettings.h"
-#include "app/SettingsDialog.h"
+#include "app/SettingsWindow.h"
 #include "app/SupportController.h"
 #include "app/VideoViewportState.h"
 #include "app/WindowShortcut.h"
@@ -265,7 +265,7 @@ PresentationWindow::~PresentationWindow() {
     // before Qt destroys that surface and its QVulkanInstance association.
     Q_ASSERT(m_presentationLifecycle != PresentationLifecycle::Releasing);
     m_presentationLifecycle = PresentationLifecycle::Releasing;
-    delete m_settingsDialog;
+    delete m_settingsWindow;
     m_nativeMediaControls.reset();
 #ifdef Q_OS_LINUX
     m_appImageUpdateUi.reset();
@@ -370,27 +370,25 @@ bool PresentationWindow::eventFilter(QObject* watched, QEvent* event) {
 }
 
 void PresentationWindow::showSettings(int page) {
-    if (m_settingsDialog) {
-        m_settingsDialog->showPage(page);
-        m_settingsDialog->raise();
-        m_settingsDialog->activateWindow();
+    if (m_settingsWindow) {
+        m_settingsWindow->showPage(page);
         return;
     }
 
-    auto* const dialog = new SettingsDialog(*m_subtitleSettings);
+    auto* const window = new SettingsWindow(*m_subtitleSettings);
 #ifdef Q_OS_LINUX
     if (m_appImageUpdateUi) {
-        dialog->addApplicationSection(*m_appImageUpdateUi->createSettingsPage());
+        window->addApplicationSection(*m_appImageUpdateUi->createSettingsPage());
     }
 #endif
-    m_settingsDialog = dialog;
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setJellyfinHidden(m_jellyfinHidden);
-    connect(dialog, &SettingsDialog::jellyfinHiddenEdited, this, &PresentationWindow::setJellyfinHidden);
-    connect(this, &PresentationWindow::jellyfinHiddenChanged, dialog,
-            [this, dialog] { dialog->setJellyfinHidden(m_jellyfinHidden); });
-    auto const refreshPlayback = [this, dialog] {
-        dialog->setPlaybackState({
+    m_settingsWindow = window;
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    window->setJellyfinHidden(m_jellyfinHidden);
+    connect(window, &SettingsWindow::jellyfinHiddenEdited, this, &PresentationWindow::setJellyfinHidden);
+    connect(this, &PresentationWindow::jellyfinHiddenChanged, window,
+            [this, window] { window->setJellyfinHidden(m_jellyfinHidden); });
+    auto const refreshPlayback = [this, window] {
+        window->setPlaybackState({
             .volume = m_mediaSession->volume(),
             .blankingAvailable = otherDisplayBlankingAvailable(),
             .blankingEnabled = blankOtherDisplaysInFullscreen(),
@@ -402,29 +400,27 @@ void PresentationWindow::showSettings(int page) {
             .hdrPresentationActive = m_outputState->hdrPresentationActive(),
         });
     };
-    connect(dialog, &SettingsDialog::absolutePqEnabledEdited, &m_mediaSession->videoSource(),
+    connect(window, &SettingsWindow::absolutePqEnabledEdited, &m_mediaSession->videoSource(),
             &DecodedVideoSource::setAbsolutePqEnabled);
-    connect(dialog, &SettingsDialog::toneMappingSettingsEdited, &m_mediaSession->videoSource(),
+    connect(window, &SettingsWindow::toneMappingSettingsEdited, &m_mediaSession->videoSource(),
             &DecodedVideoSource::setToneMappingSettings);
-    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::toneMappingSettingsChanged, dialog, refreshPlayback);
-    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::absolutePqEnabledChanged, dialog, refreshPlayback);
-    connect(m_outputState.get(), &PresentationOutputState::stateChanged, dialog, refreshPlayback);
-    connect(dialog, &SettingsDialog::preferHdr10PlusEdited, &m_mediaSession->videoSource(),
+    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::toneMappingSettingsChanged, window, refreshPlayback);
+    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::absolutePqEnabledChanged, window, refreshPlayback);
+    connect(m_outputState.get(), &PresentationOutputState::stateChanged, window, refreshPlayback);
+    connect(window, &SettingsWindow::preferHdr10PlusEdited, &m_mediaSession->videoSource(),
             &DecodedVideoSource::setPreferHdr10Plus);
-    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::preferHdr10PlusChanged, dialog, refreshPlayback);
-    connect(dialog, &SettingsDialog::sourceHdrReferenceWhiteNitsEdited, &m_mediaSession->videoSource(),
+    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::preferHdr10PlusChanged, window, refreshPlayback);
+    connect(window, &SettingsWindow::sourceHdrReferenceWhiteNitsEdited, &m_mediaSession->videoSource(),
             &DecodedVideoSource::setSourceHdrReferenceWhiteNits);
-    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::sourceHdrReferenceWhiteNitsChanged, dialog,
+    connect(&m_mediaSession->videoSource(), &DecodedVideoSource::sourceHdrReferenceWhiteNitsChanged, window,
             refreshPlayback);
-    connect(dialog, &SettingsDialog::volumeEdited, m_mediaSession.get(), &MediaSession::setVolume);
-    connect(dialog, &SettingsDialog::blankOtherDisplaysEdited, this,
+    connect(window, &SettingsWindow::volumeEdited, m_mediaSession.get(), &MediaSession::setVolume);
+    connect(window, &SettingsWindow::blankOtherDisplaysEdited, this,
             &PresentationWindow::setBlankOtherDisplaysInFullscreen);
-    connect(m_mediaSession.get(), &MediaSession::volumeChanged, dialog, refreshPlayback);
-    connect(this, &PresentationWindow::blankOtherDisplaysInFullscreenChanged, dialog, refreshPlayback);
+    connect(m_mediaSession.get(), &MediaSession::volumeChanged, window, refreshPlayback);
+    connect(this, &PresentationWindow::blankOtherDisplaysInFullscreenChanged, window, refreshPlayback);
     refreshPlayback();
-    dialog->showPage(page);
-    parentNativeDialog(*dialog, *this);
-    dialog->open();
+    window->showPage(page);
 }
 
 bool PresentationWindow::jellyfinHidden() const { return m_jellyfinHidden; }

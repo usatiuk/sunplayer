@@ -1,3 +1,4 @@
+#include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -9,14 +10,14 @@
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTest>
-#include <QTimer>
 #include <QToolButton>
+#include <QWindow>
 
-#include "app/SettingsDialog.h"
+#include "app/SettingsWindow.h"
 #include "subtitles/SubtitleSettings.h"
 #include "video/DecodedVideoSource.h"
 
-class SettingsDialogTest final : public QObject {
+class SettingsWindowTest final : public QObject {
     Q_OBJECT
 
   private slots:
@@ -31,28 +32,33 @@ class SettingsDialogTest final : public QObject {
     void appliesPresetsAndRestoresDefaults();
 };
 
-void SettingsDialogTest::selectsRequestedPageAndMirrorsPlayback() {
+void SettingsWindowTest::selectsRequestedPageAndMirrorsPlayback() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const tabs = dialog.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
-    auto* const volume = dialog.findChild<QSlider*>(QStringLiteral("settingsVolumeSlider"));
-    auto* const blanking = dialog.findChild<QCheckBox*>(QStringLiteral("settingsBlankOtherDisplays"));
+    SettingsWindow window(settings);
+    auto* const tabs = window.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
+    auto* const volume = window.findChild<QSlider*>(QStringLiteral("settingsVolumeSlider"));
+    auto* const blanking = window.findChild<QCheckBox*>(QStringLiteral("settingsBlankOtherDisplays"));
     QVERIFY(tabs);
     QVERIFY(volume);
     QVERIFY(blanking);
-    QCOMPARE(dialog.windowModality(), Qt::WindowModal);
+    window.showPage(SettingsWindow::SubtitlesPage);
+    QVERIFY(window.isVisible());
+    QCOMPARE(window.windowType(), Qt::Window);
+    QCOMPARE(window.windowModality(), Qt::NonModal);
+    QVERIFY(!window.windowHandle()->transientParent());
+    QVERIFY(!QApplication::activeModalWidget());
+    QCOMPARE(tabs->currentIndex(), SettingsWindow::SubtitlesPage);
+    window.showMinimized();
+    window.showPage(99);
+    QVERIFY(!window.isMinimized());
+    QCOMPARE(tabs->currentIndex(), SettingsWindow::PlaybackPage);
 
-    dialog.showPage(SettingsDialog::SubtitlesPage);
-    QCOMPARE(tabs->currentIndex(), SettingsDialog::SubtitlesPage);
-    dialog.showPage(99);
-    QCOMPARE(tabs->currentIndex(), SettingsDialog::PlaybackPage);
-
-    QSignalSpy volumeEdits(&dialog, &SettingsDialog::volumeEdited);
-    QSignalSpy blankingEdits(&dialog, &SettingsDialog::blankOtherDisplaysEdited);
-    auto* const hdr10Plus = dialog.findChild<QCheckBox*>(QStringLiteral("settingsPreferHdr10Plus"));
+    QSignalSpy volumeEdits(&window, &SettingsWindow::volumeEdited);
+    QSignalSpy blankingEdits(&window, &SettingsWindow::blankOtherDisplaysEdited);
+    auto* const hdr10Plus = window.findChild<QCheckBox*>(QStringLiteral("settingsPreferHdr10Plus"));
     QVERIFY(hdr10Plus);
-    QSignalSpy preferenceEdits(&dialog, &SettingsDialog::preferHdr10PlusEdited);
-    dialog.setPlaybackState({.volume = 0.35, .blankingAvailable = true, .blankingEnabled = true});
+    QSignalSpy preferenceEdits(&window, &SettingsWindow::preferHdr10PlusEdited);
+    window.setPlaybackState({.volume = 0.35, .blankingAvailable = true, .blankingEnabled = true});
     QVERIFY(hdr10Plus->isChecked());
     QCOMPARE(preferenceEdits.count(), 0);
     hdr10Plus->setChecked(false);
@@ -72,13 +78,13 @@ void SettingsDialogTest::selectsRequestedPageAndMirrorsPlayback() {
     QCOMPARE(blankingEdits.takeFirst().at(0).toBool(), false);
 }
 
-void SettingsDialogTest::editsHdrReferenceWhite() {
+void SettingsWindowTest::editsHdrReferenceWhite() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const slider = dialog.findChild<QSlider*>(QStringLiteral("settingsSourceHdrReferenceWhiteSlider"));
-    auto* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("settingsSourceHdrReferenceWhiteSpin"));
-    auto* const low = dialog.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset100"));
-    auto* const high = dialog.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset203"));
+    SettingsWindow window(settings);
+    auto* const slider = window.findChild<QSlider*>(QStringLiteral("settingsSourceHdrReferenceWhiteSlider"));
+    auto* const spin = window.findChild<QSpinBox*>(QStringLiteral("settingsSourceHdrReferenceWhiteSpin"));
+    auto* const low = window.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset100"));
+    auto* const high = window.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset203"));
     QVERIFY(slider);
     QVERIFY(spin);
     QVERIFY(low);
@@ -89,7 +95,7 @@ void SettingsDialogTest::editsHdrReferenceWhite() {
     QCOMPARE(spin->maximum(), slider->maximum());
     QCOMPARE(slider->value(), DecodedVideoSource::defaultSourceHdrReferenceWhiteNits);
     QCOMPARE(spin->value(), slider->value());
-    QSignalSpy edits(&dialog, &SettingsDialog::sourceHdrReferenceWhiteNitsEdited);
+    QSignalSpy edits(&window, &SettingsWindow::sourceHdrReferenceWhiteNitsEdited);
     auto const subtitleBrightness = settings.brightness();
     slider->setValue(145);
     QCOMPARE(spin->value(), 145);
@@ -109,53 +115,53 @@ void SettingsDialogTest::editsHdrReferenceWhite() {
     QCOMPARE(spin->value(), slider->value());
     QCOMPARE(edits.count(), 1);
     edits.clear();
-    dialog.setPlaybackState({.volume = 0.5, .sourceHdrReferenceWhiteNits = 150});
+    window.setPlaybackState({.volume = 0.5, .sourceHdrReferenceWhiteNits = 150});
     QCOMPARE(slider->value(), 150);
     QCOMPARE(spin->value(), 150);
     QCOMPARE(edits.count(), 0);
     QCOMPARE(settings.brightness(), subtitleBrightness);
 }
 
-void SettingsDialogTest::applicationSettingsShareOnePage() {
+void SettingsWindowTest::applicationSettingsShareOnePage() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const tabs = dialog.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
-    auto* const hideJellyfin = dialog.findChild<QCheckBox*>(QStringLiteral("settingsHideJellyfin"));
+    SettingsWindow window(settings);
+    auto* const tabs = window.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
+    auto* const hideJellyfin = window.findChild<QCheckBox*>(QStringLiteral("settingsHideJellyfin"));
     QVERIFY(tabs);
     QVERIFY(hideJellyfin);
     QCOMPARE(tabs->count(), 3);
-    dialog.showPage(SettingsDialog::ApplicationPage);
-    QCOMPARE(tabs->currentIndex(), SettingsDialog::ApplicationPage);
+    window.showPage(SettingsWindow::ApplicationPage);
+    QCOMPARE(tabs->currentIndex(), SettingsWindow::ApplicationPage);
     QVERIFY(tabs->currentWidget()->isAncestorOf(hideJellyfin));
     QVERIFY(!hideJellyfin->isChecked());
-    QSignalSpy edits(&dialog, &SettingsDialog::jellyfinHiddenEdited);
-    dialog.setJellyfinHidden(true);
+    QSignalSpy edits(&window, &SettingsWindow::jellyfinHiddenEdited);
+    window.setJellyfinHidden(true);
     QVERIFY(hideJellyfin->isChecked());
     QCOMPARE(edits.count(), 0);
     hideJellyfin->click();
     QCOMPARE(edits.count(), 1);
     QCOMPARE(edits.takeFirst().at(0).toBool(), false);
     auto* const platformSection = new QWidget;
-    dialog.addApplicationSection(*platformSection);
+    window.addApplicationSection(*platformSection);
     QCOMPARE(tabs->count(), 3);
     QVERIFY(tabs->currentWidget()->isAncestorOf(platformSection));
 }
 
-void SettingsDialogTest::toneMappingFollowsActiveOutput() {
+void SettingsWindowTest::toneMappingFollowsActiveOutput() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const curve = dialog.findChild<QComboBox*>(QStringLiteral("settingsToneMapping"));
-    auto* const label = dialog.findChild<QLabel*>(QStringLiteral("settingsToneMappingLabel"));
-    auto* const peak = dialog.findChild<QCheckBox*>(QStringLiteral("settingsPeakDetection"));
+    SettingsWindow window(settings);
+    auto* const curve = window.findChild<QComboBox*>(QStringLiteral("settingsToneMapping"));
+    auto* const label = window.findChild<QLabel*>(QStringLiteral("settingsToneMappingLabel"));
+    auto* const peak = window.findChild<QCheckBox*>(QStringLiteral("settingsPeakDetection"));
     QVERIFY(curve && label && peak);
-    QSignalSpy edits(&dialog, &SettingsDialog::toneMappingSettingsEdited);
-    SettingsDialog::PlaybackState state;
+    QSignalSpy edits(&window, &SettingsWindow::toneMappingSettingsEdited);
+    SettingsWindow::PlaybackState state;
     QCOMPARE(curve->count(), 3);
     QCOMPARE(curve->currentData().value<VideoToneMappingAlgorithm>(), VideoToneMappingAlgorithm::Bt2446a);
     QVERIFY(peak->isChecked());
     for (bool hdrOutput : {true, false, true, false}) {
         state.hdrPresentationActive = hdrOutput;
-        dialog.setPlaybackState(state);
+        window.setPlaybackState(state);
         QCOMPARE(edits.count(), 0);
         QCOMPARE(curve->count(), hdrOutput ? 2 : 3);
         QVERIFY(label->text().contains(hdrOutput ? QStringLiteral("HDR output") : QStringLiteral("SDR output")));
@@ -180,17 +186,17 @@ void SettingsDialogTest::toneMappingFollowsActiveOutput() {
         QCOMPARE(peakEdited.peakDetectionEnabled, !edited.peakDetectionEnabled);
         state.toneMapping = peakEdited;
         QPersistentModelIndex const item(curve->model()->index(0, 0));
-        dialog.setPlaybackState(state);
+        window.setPlaybackState(state);
         QVERIFY(item.isValid());
         QCOMPARE(edits.count(), 0);
     }
 }
 
-void SettingsDialogTest::advancedControlsCollapseWithoutChangingPreferences() {
+void SettingsWindowTest::advancedControlsCollapseWithoutChangingPreferences() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const toggle = dialog.findChild<QToolButton*>(QStringLiteral("settingsAdvancedToggle"));
-    auto* const controls = dialog.findChild<QWidget*>(QStringLiteral("settingsAdvancedControls"));
+    SettingsWindow window(settings);
+    auto* const toggle = window.findChild<QToolButton*>(QStringLiteral("settingsAdvancedToggle"));
+    auto* const controls = window.findChild<QWidget*>(QStringLiteral("settingsAdvancedControls"));
     QVERIFY(toggle && controls);
     auto* const preference = controls->findChild<QCheckBox*>(QStringLiteral("settingsPreferHdr10Plus"));
     QVERIFY(preference);
@@ -198,13 +204,13 @@ void SettingsDialogTest::advancedControlsCollapseWithoutChangingPreferences() {
     QVERIFY(controls->findChild<QComboBox*>(QStringLiteral("settingsToneMapping")));
     QVERIFY(controls->findChild<QCheckBox*>(QStringLiteral("settingsPeakDetection")));
     QVERIFY(controls->findChild<QSlider*>(QStringLiteral("settingsSourceHdrReferenceWhiteSlider")));
-    QSignalSpy mappingEdits(&dialog, &SettingsDialog::toneMappingSettingsEdited);
-    QSignalSpy preferenceEdits(&dialog, &SettingsDialog::preferHdr10PlusEdited);
+    QSignalSpy mappingEdits(&window, &SettingsWindow::toneMappingSettingsEdited);
+    QSignalSpy preferenceEdits(&window, &SettingsWindow::preferHdr10PlusEdited);
     QVERIFY(controls->isHidden());
     toggle->click();
     QVERIFY(!controls->isHidden());
     QCOMPARE(toggle->arrowType(), Qt::DownArrow);
-    dialog.setPlaybackState({.preferHdr10Plus = false, .hdrPresentationActive = true});
+    window.setPlaybackState({.preferHdr10Plus = false, .hdrPresentationActive = true});
     QVERIFY(!controls->isHidden());
     QVERIFY(!preference->isChecked());
     toggle->click();
@@ -214,26 +220,26 @@ void SettingsDialogTest::advancedControlsCollapseWithoutChangingPreferences() {
     QCOMPARE(preferenceEdits.count(), 0);
 }
 
-void SettingsDialogTest::absolutePqAvailabilityPreservesPreference() {
+void SettingsWindowTest::absolutePqAvailabilityPreservesPreference() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const absolute = dialog.findChild<QCheckBox*>(QStringLiteral("settingsAbsolutePq"));
-    auto* const status = dialog.findChild<QLabel*>(QStringLiteral("settingsAbsolutePqStatus"));
-    auto* const slider = dialog.findChild<QSlider*>(QStringLiteral("settingsSourceHdrReferenceWhiteSlider"));
-    auto* const spin = dialog.findChild<QSpinBox*>(QStringLiteral("settingsSourceHdrReferenceWhiteSpin"));
-    auto* const low = dialog.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset100"));
-    auto* const high = dialog.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset203"));
+    SettingsWindow window(settings);
+    auto* const absolute = window.findChild<QCheckBox*>(QStringLiteral("settingsAbsolutePq"));
+    auto* const status = window.findChild<QLabel*>(QStringLiteral("settingsAbsolutePqStatus"));
+    auto* const slider = window.findChild<QSlider*>(QStringLiteral("settingsSourceHdrReferenceWhiteSlider"));
+    auto* const spin = window.findChild<QSpinBox*>(QStringLiteral("settingsSourceHdrReferenceWhiteSpin"));
+    auto* const low = window.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset100"));
+    auto* const high = window.findChild<QPushButton*>(QStringLiteral("settingsSourceHdrReferenceWhitePreset203"));
     QVERIFY(absolute && status && slider && spin && low && high);
     QVERIFY(!absolute->isChecked());
     QVERIFY(!absolute->isEnabled());
-    QSignalSpy edits(&dialog, &SettingsDialog::absolutePqEnabledEdited);
-    QSignalSpy whiteEdits(&dialog, &SettingsDialog::sourceHdrReferenceWhiteNitsEdited);
-    SettingsDialog::PlaybackState state{.sourceHdrReferenceWhiteNits = 150};
+    QSignalSpy edits(&window, &SettingsWindow::absolutePqEnabledEdited);
+    QSignalSpy whiteEdits(&window, &SettingsWindow::sourceHdrReferenceWhiteNitsEdited);
+    SettingsWindow::PlaybackState state{.sourceHdrReferenceWhiteNits = 150};
     for (bool selected : {false, true}) {
         state.absolutePqEnabled = selected;
         for (bool available : {true, false, true}) {
             state.absolutePqAvailable = available;
-            dialog.setPlaybackState(state);
+            window.setPlaybackState(state);
             QCOMPARE(absolute->isChecked(), selected);
             QCOMPARE(absolute->isEnabled(), available);
 #ifdef Q_OS_WIN
@@ -254,12 +260,12 @@ void SettingsDialogTest::absolutePqAvailabilityPreservesPreference() {
     QCOMPARE(edits.count(), 0);
     QCOMPARE(whiteEdits.count(), 0);
     state.absolutePqAvailable = false;
-    dialog.setPlaybackState(state);
+    window.setPlaybackState(state);
     absolute->click();
     QCOMPARE(edits.count(), 0);
     QVERIFY(absolute->isChecked());
     state.absolutePqAvailable = true;
-    dialog.setPlaybackState(state);
+    window.setPlaybackState(state);
     QVERIFY(absolute->isChecked());
     QVERIFY(!slider->isEnabled());
     absolute->click();
@@ -267,22 +273,22 @@ void SettingsDialogTest::absolutePqAvailabilityPreservesPreference() {
     QCOMPARE(edits.takeFirst().at(0).toBool(), false);
 }
 
-void SettingsDialogTest::editsSubtitleSettingsLive() {
+void SettingsWindowTest::editsSubtitleSettingsLive() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const appearance = dialog.findChild<QComboBox*>(QStringLiteral("subtitleAppearanceMode"));
-    auto* const textOpacity = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleTextOpacity"));
-    auto* const backgroundOpacity = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleBackgroundOpacity"));
-    auto* const edgeStyle = dialog.findChild<QComboBox*>(QStringLiteral("subtitleEdgeStyle"));
-    auto* const edgeOpacity = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleEdgeOpacity"));
-    auto* const sizeMode = dialog.findChild<QComboBox*>(QStringLiteral("subtitleSizeMode"));
-    auto* const scale = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleScale"));
-    auto* const positionMode = dialog.findChild<QComboBox*>(QStringLiteral("subtitlePositionMode"));
-    auto* const positionSlider = dialog.findChild<QSlider*>(QStringLiteral("subtitleVerticalPosition"));
-    auto* const position = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleVerticalPositionSpin"));
-    auto* const overallOpacity = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleOverallOpacitySpin"));
-    auto* const brightness = dialog.findChild<QSlider*>(QStringLiteral("subtitleBrightness"));
-    auto* const brightnessSpin = dialog.findChild<QSpinBox*>(QStringLiteral("subtitleBrightnessSpin"));
+    SettingsWindow window(settings);
+    auto* const appearance = window.findChild<QComboBox*>(QStringLiteral("subtitleAppearanceMode"));
+    auto* const textOpacity = window.findChild<QSpinBox*>(QStringLiteral("subtitleTextOpacity"));
+    auto* const backgroundOpacity = window.findChild<QSpinBox*>(QStringLiteral("subtitleBackgroundOpacity"));
+    auto* const edgeStyle = window.findChild<QComboBox*>(QStringLiteral("subtitleEdgeStyle"));
+    auto* const edgeOpacity = window.findChild<QSpinBox*>(QStringLiteral("subtitleEdgeOpacity"));
+    auto* const sizeMode = window.findChild<QComboBox*>(QStringLiteral("subtitleSizeMode"));
+    auto* const scale = window.findChild<QSpinBox*>(QStringLiteral("subtitleScale"));
+    auto* const positionMode = window.findChild<QComboBox*>(QStringLiteral("subtitlePositionMode"));
+    auto* const positionSlider = window.findChild<QSlider*>(QStringLiteral("subtitleVerticalPosition"));
+    auto* const position = window.findChild<QSpinBox*>(QStringLiteral("subtitleVerticalPositionSpin"));
+    auto* const overallOpacity = window.findChild<QSpinBox*>(QStringLiteral("subtitleOverallOpacitySpin"));
+    auto* const brightness = window.findChild<QSlider*>(QStringLiteral("subtitleBrightness"));
+    auto* const brightnessSpin = window.findChild<QSpinBox*>(QStringLiteral("subtitleBrightnessSpin"));
     QVERIFY(brightness);
     QVERIFY(brightnessSpin);
     QCOMPARE(brightness->minimum(), 0);
@@ -297,7 +303,7 @@ void SettingsDialogTest::editsSubtitleSettingsLive() {
     QCOMPARE(settings.brightness(), 0.5);
     QCOMPARE(brightness->value(), 50);
     QCOMPARE(settings.rasterRevision(), rasterRevision);
-    auto* const warning = dialog.findChild<QLabel*>(QStringLiteral("subtitleWarning"));
+    auto* const warning = window.findChild<QLabel*>(QStringLiteral("subtitleWarning"));
     QVERIFY(appearance);
     QVERIFY(textOpacity);
     QVERIFY(backgroundOpacity);
@@ -338,48 +344,42 @@ void SettingsDialogTest::editsSubtitleSettingsLive() {
     QCOMPARE(warning->text(), QStringLiteral("Subtitles are hidden by overall opacity."));
 }
 
-void SettingsDialogTest::previewsAndRollsBackTextColor() {
+void SettingsWindowTest::previewsAndRollsBackTextColor() {
     SubtitleSettings settings;
     settings.setAppearanceMode(SubtitleSettings::CustomAppearance);
-    SettingsDialog dialog(settings);
-    auto* const textColor = dialog.findChild<QPushButton*>(QStringLiteral("subtitleTextColor"));
+    SettingsWindow window(settings);
+    window.showPage(SettingsWindow::SubtitlesPage);
+    auto* const textColor = window.findChild<QPushButton*>(QStringLiteral("subtitleTextColor"));
     QVERIFY(textColor);
 
     QColor const original = settings.textColor();
     QColor const preview(QStringLiteral("#123456"));
-    QTimer::singleShot(0, &dialog, [&] {
-        auto* const picker = dialog.findChild<QColorDialog*>();
-        QVERIFY(picker);
-        if (!picker) {
-            return;
-        }
-        picker->setCurrentColor(preview);
-        QCOMPARE(settings.textColor(), preview);
-        picker->reject();
-    });
     textColor->click();
+    auto* const picker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+    QVERIFY(picker);
+    QCOMPARE(picker->parentWidget(), &window);
+    QCOMPARE(picker->windowModality(), Qt::WindowModal);
+    QCOMPARE(picker->currentColor(), original);
+    picker->setCurrentColor(preview);
+    QCOMPARE(settings.textColor(), preview);
+    picker->reject();
     QCOMPARE(settings.textColor(), original);
 
     QColor const accepted(QStringLiteral("#ABCDEF"));
-    QTimer::singleShot(0, &dialog, [&] {
-        auto* const picker = dialog.findChild<QColorDialog*>();
-        QVERIFY(picker);
-        if (!picker) {
-            return;
-        }
-        picker->setCurrentColor(accepted);
-        QCOMPARE(settings.textColor(), accepted);
-        picker->accept();
-    });
     textColor->click();
+    auto* const secondPicker = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+    QVERIFY(secondPicker);
+    secondPicker->setCurrentColor(accepted);
+    QCOMPARE(settings.textColor(), accepted);
+    secondPicker->accept();
     QCOMPARE(settings.textColor(), accepted);
 }
 
-void SettingsDialogTest::appliesPresetsAndRestoresDefaults() {
+void SettingsWindowTest::appliesPresetsAndRestoresDefaults() {
     SubtitleSettings settings;
-    SettingsDialog dialog(settings);
-    auto* const contrast = dialog.findChild<QPushButton*>(QStringLiteral("subtitleHighContrastPreset"));
-    auto* const restore = dialog.findChild<QPushButton*>(QStringLiteral("subtitleRestoreDefaults"));
+    SettingsWindow window(settings);
+    auto* const contrast = window.findChild<QPushButton*>(QStringLiteral("subtitleHighContrastPreset"));
+    auto* const restore = window.findChild<QPushButton*>(QStringLiteral("subtitleRestoreDefaults"));
     QVERIFY(contrast);
     QVERIFY(restore);
 
@@ -394,5 +394,5 @@ void SettingsDialogTest::appliesPresetsAndRestoresDefaults() {
     QCOMPARE(settings.overallOpacity(), 1.0);
 }
 
-QTEST_MAIN(SettingsDialogTest)
-#include "tst_SettingsDialog.moc"
+QTEST_MAIN(SettingsWindowTest)
+#include "tst_SettingsWindow.moc"

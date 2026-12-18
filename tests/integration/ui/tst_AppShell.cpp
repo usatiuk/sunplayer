@@ -191,6 +191,7 @@ void AppShellTest::publishesActiveViewport() {
     QQuickItem* const clientSideWindowOutline =
         rootItem->findChild<QQuickItem*>(QStringLiteral("clientSideWindowOutline"));
     QObject* const openingState = rootItem->findChild<QObject*>(QStringLiteral("openingState"));
+    QQuickItem* const openingIndicator = rootItem->findChild<QQuickItem*>(QStringLiteral("openingIndicator"));
     QObject* const playbackActivityState = rootItem->findChild<QObject*>(QStringLiteral("playbackActivityState"));
     QObject* const errorState = rootItem->findChild<QObject*>(QStringLiteral("errorState"));
     QObject* const cancelOpenButton = rootItem->findChild<QObject*>(QStringLiteral("cancelOpenButton"));
@@ -201,10 +202,10 @@ void AppShellTest::publishesActiveViewport() {
     QObject* const playPauseButton = rootItem->findChild<QObject*>(QStringLiteral("playPauseButton"));
     QObject* const playPauseButtonIcon = rootItem->findChild<QObject*>(QStringLiteral("playPauseButtonIcon"));
     QObject* const relativeSeekTimer = rootItem->findChild<QObject*>(QStringLiteral("relativeSeekTimer"));
-    QObject* const playbackActivityIndicator =
-        rootItem->findChild<QObject*>(QStringLiteral("playbackActivityIndicator"));
+    QQuickItem* const playbackActivityIndicator =
+        rootItem->findChild<QQuickItem*>(QStringLiteral("playbackActivityIndicator"));
     QObject* const playbackActivityLabel = rootItem->findChild<QObject*>(QStringLiteral("playbackActivityLabel"));
-    QObject* const bufferingIndicator = rootItem->findChild<QObject*>(QStringLiteral("bufferingIndicator"));
+    QQuickItem* const bufferingIndicator = rootItem->findChild<QQuickItem*>(QStringLiteral("bufferingIndicator"));
     QObject* const seekSlider = rootItem->findChild<QObject*>(QStringLiteral("seekSlider"));
     QObject* const positionLabel = rootItem->findChild<QObject*>(QStringLiteral("positionLabel"));
     QObject* const durationLabel = rootItem->findChild<QObject*>(QStringLiteral("durationLabel"));
@@ -274,6 +275,7 @@ void AppShellTest::publishesActiveViewport() {
     QQmlProperty const outlineBorderWidth(clientSideWindowOutline, QStringLiteral("border.width"));
     QVERIFY(outlineBorderWidth.isValid());
     QVERIFY(openingState);
+    QVERIFY(openingIndicator);
     QVERIFY(playbackActivityState);
     QVERIFY(errorState);
     QVERIFY(cancelOpenButton);
@@ -547,6 +549,10 @@ void AppShellTest::publishesActiveViewport() {
     QTRY_VERIFY(!updateButton->isVisible());
     QTRY_VERIFY(!updateError->isVisible());
     QTRY_VERIFY(openingState->property("visible").toBool());
+    QVERIFY(openingIndicator->property("running").toBool());
+    QSizeF const indicatorSize(openingIndicator->implicitWidth(), openingIndicator->implicitHeight());
+    QVERIFY(!indicatorSize.isEmpty());
+    QTRY_COMPARE(openingIndicator->size(), indicatorSize);
     QVERIFY(!videoViewport.visible());
     QVERIFY(QMetaObject::invokeMethod(cancelOpenButton, "clicked", Qt::DirectConnection));
     QCOMPARE(mediaSession.cancelCount(), 1);
@@ -561,8 +567,7 @@ void AppShellTest::publishesActiveViewport() {
     QTRY_VERIFY(videoViewport.visible());
     QTRY_VERIFY(!idleMoreButton->property("visible").toBool());
     QTRY_VERIFY(playbackActivityState->property("visible").toBool());
-    QCOMPARE(playbackActivityIndicator->property("width").toInt(), 44);
-    QCOMPARE(playbackActivityIndicator->property("height").toInt(), 44);
+    QTRY_COMPARE(playbackActivityIndicator->size(), indicatorSize);
     QVERIFY(playbackActivityIndicator->property("running").toBool());
     QCOMPARE(playbackActivityLabel->property("text").toString(), QStringLiteral("Preparing video…"));
     QCOMPARE(QQmlProperty(playbackActivityLabel, QStringLiteral("font.pixelSize")).read().toInt(), 15);
@@ -841,6 +846,8 @@ void AppShellTest::publishesActiveViewport() {
     QVERIFY(!mediaSession.playing());
     QVERIFY(mediaSession.playRequested());
     QTRY_VERIFY(bufferingIndicator->property("visible").toBool());
+    QVERIFY(bufferingIndicator->property("running").toBool());
+    QCOMPARE(bufferingIndicator->size(), indicatorSize);
     QTRY_VERIFY(transportIsland->opacity() < 0.1);
     QTRY_VERIFY(playbackStateLabel->property("text").toString().contains(QStringLiteral("Buffering audio")));
     QVERIFY(QMetaObject::invokeMethod(playPauseButton, "clicked", Qt::DirectConnection));
@@ -934,7 +941,7 @@ void AppShellTest::publishesActiveViewport() {
     QTRY_VERIFY(playbackActivityState->property("visible").toBool());
     QVERIFY(playbackActivityIndicator->property("visible").toBool());
     QVERIFY(playbackActivityIndicator->property("running").toBool());
-    QCOMPARE(playbackActivityIndicator->property("width").toInt(), 44);
+    QCOMPARE(playbackActivityIndicator->size(), indicatorSize);
     QCOMPARE(QQmlProperty(playbackActivityLabel, QStringLiteral("font.pixelSize")).read().toInt(), 15);
     QVERIFY(playbackActivityLabel->property("text").toString().contains(QStringLiteral("1:00")));
     QVERIFY(QMetaObject::invokeMethod(playerPage, "dispatchPendingRelativeSeek", Qt::DirectConnection));
@@ -1010,8 +1017,7 @@ void AppShellTest::publishesActiveViewport() {
     QVERIFY(muteButton->property("visible").toBool());
     QVERIFY(volumeSlider->property("visible").toBool());
     QVERIFY(videoViewport.visible());
-    QCOMPARE(playbackActivityIndicator->property("width").toInt(), 44);
-    QCOMPARE(playbackActivityIndicator->property("height").toInt(), 44);
+    QCOMPARE(playbackActivityIndicator->size(), indicatorSize);
     QVERIFY(playbackActivityIndicator->property("running").toBool());
 
     // Pressing the absolute scrubber cancels an undelivered relative burst,
@@ -1200,8 +1206,14 @@ void AppShellTest::publishesActiveViewport() {
     QSignalSpy qmlWarnings(&engine, &QQmlEngine::warnings);
     rootItem->setProperty("currentPage", 2);
     windowCommands.windowChromeController().setState(true, false, false);
+    auto* const jellyfinIndicator = rootItem->findChild<QQuickItem*>(QStringLiteral("jellyfinIndicator"));
+    QVERIFY(jellyfinIndicator);
     jellyfin.login(galleryServer.base().toString(), QStringLiteral("user"), QStringLiteral("password"), false);
+    QVERIFY(jellyfinIndicator->isVisible());
+    QVERIFY(jellyfinIndicator->property("running").toBool());
+    QCOMPARE(QSizeF(jellyfinIndicator->implicitWidth(), jellyfinIndicator->implicitHeight()), indicatorSize);
     QTRY_VERIFY(jellyfin.authenticated() && !jellyfin.busy());
+    QVERIFY(!jellyfinIndicator->isVisible());
     auto imagesReady = [&] {
         int images = 0;
         bool ready = true;
