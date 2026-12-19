@@ -365,9 +365,9 @@ Windows V1 color release gate:
 * [x] Add the VAAPI → DRM PRIME importer with the Wayland Linux graphics
   domain. Native Intel NV12/P010 and turnover/seek pass; AMD execution and
   asynchronous busy-surface stress remain open.
-* [x] Inventory Linux color-management-v1 capabilities. Own one latest-version
+* [x] Inventory Linux color-management-v1 capabilities on v1 and v2. Own one
   surface declaration with ready managed gamma-2.2 and BT.2020/PQ descriptions,
-  observe version-2 preferred targets independently, and otherwise select
+  observe preferred targets independently, and otherwise select
   unmanaged assumed-sRGB SDR without Wayland color ownership. Continue to
   reject X11 and XWayland.
 * [x] Make final-compositor output encoding explicit at the surface boundary:

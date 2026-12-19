@@ -248,7 +248,7 @@ playback:
   capabilities, creates a Vulkan 1.3 QRhi-owned device imported by libplacebo,
   and presents software-decoded video through the shared direct RGBA16F target
   and redirected QML compositor. Missing managed-color capability selects
-  unmanaged assumed-sRGB. The complete version-2 managed-HDR set permits a
+  unmanaged assumed-sRGB. The complete managed-HDR set on interface v1 or v2 permits a
   SunPlayer-declared BT.2020/PQ surface with RGB10A2 HDR10 presentation on HDR
   displays. SDR/WCG displays select matching gamma-2.2 SDR; presentation failures
   retain generation-bounded managed-SDR fallback. Queued format changes preserve
@@ -508,7 +508,7 @@ Documentation: `docs/subsystems/playback/`
 * [x] Managed Wayland display-primary WCG SDR independently of HDR, with matching
   final composition encoding and async native declarations (ADR 0032).
 * [x] Wayland Linux Vulkan SDR presentation foundation
-* [x] Wayland Linux version-2 managed HDR10/PQ and matching SDR/WCG presentation,
+* [x] Wayland Linux managed HDR10/PQ and matching SDR/WCG presentation,
   with capability/rejection fallback and queued format changes (ADR 0039)
 * [x] Native hidden-window coverage of pending/rejected Wayland declarations
 * [ ] Engine buffer/declaration pairing and paused SDR/PQ movement acceptance
@@ -520,8 +520,8 @@ Documentation: `docs/subsystems/playback/`
 * [ ] Optional Windows raw display capability diagnostics where renderer or
   support tooling has a concrete consumer
 * [x] Initial macOS AppKit EDR-headroom and display-change adapter
-* [x] Initial Wayland startup capability, v2 surface-declaration, and
-  unmanaged/managed-SDR fallback adapter
+* [x] Negotiate Wayland color-management-v1 interface versions 1 and 2 with
+  shared feedback, declaration and SDR fallback (ADR 0021 amendment)
 * [x] Wayland preferred-target observation and native-private SDR/HDR selection
 * [x] Graphics-device loss and recreation
 

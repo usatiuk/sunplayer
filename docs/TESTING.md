@@ -709,6 +709,33 @@ window/device/media lifetime. Execution of this change on Windows/macOS and
 physical-output verification also remain pending. Detailed evidence is in the
 [delivery plan](plans/video-rendering/2026-10-21-color-pipeline-simplification.md).
 
+### Wayland color manager negotiation (2026-12-19)
+
+`wayland-color-management` checks both interface versions with and without
+mastering metadata. `ffmpeg-video-color-encoding` includes a hidden-window
+test that recreates the native surface with feedback pending or absent. On
+unmanaged WSLg this reproduced a null-manager crash before the fix. To require
+managed coverage, run on each capable host from the Linux build directory:
+
+```sh
+SUNPLAYER_REQUIRE_MANAGED_WAYLAND=1 WAYLAND_DEBUG=client \
+  timeout 30s tests/sunplayer_ffmpeg_first_frame_tests nativeColorDeclarationTransitions
+```
+
+Check `wayland.surface_contract` for the bound version and
+`wayland.preferred_description` for the display state. In the protocol trace,
+each assignment must follow `ready` (v1) or `ready2` (v2) on that description.
+
+A one-off Qt Wayland compositor experiment with generated server bindings
+passed for v1 and v2 (Qt 6.10.2, wayland-protocols 1.47). All 12 assignments
+per version followed readiness. With reference white at 200 nits, simulated
+peaks of 1000 → 600 → 600 → 800 nits
+published headroom 5 → 3 → 4, including reuse of a released v1 ID. The
+controlled server is not part of CI. These checks do not prove swapchain
+presentation, actual compositor mapping or physical HDR.
+
+### QRhi readback
+
 QRhi supports asynchronous raw texture readback through
 `QRhiResourceUpdateBatch::readBackTexture()`. Capture textures must be created
 with `UsedAsTransferSource`; multisample targets cannot be read back directly.

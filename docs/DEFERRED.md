@@ -312,10 +312,10 @@ target model or upstream-supported integration.
 SunPlayer relies on the operating system or compositor for final display-profile
 calibration on managed paths: Windows Advanced Color, implemented macOS
 ColorSync/EDR surface declaration, and the implemented SunPlayer-owned Wayland
-version-2 managed SDR and HDR10/PQ declarations selected from current display state.
+v1/v2 managed SDR and HDR10/PQ declarations selected from current display state.
 Managed Wayland HDR presentation and complete SDR rollback are implemented;
-broader compositor/GPU/display validation and any future version-1
-compatibility remain deferred. Ordinary Windows DirectX SDR
+broader compositor/GPU/display validation, including a real v1 desktop,
+remains open. Ordinary Windows DirectX SDR
 output with Advanced Color inactive and native Wayland without a usable
 managed-SDR capability are unmanaged sRGB-assumed fallbacks.
 Application-managed display ICC is deferred; if implemented it must transform

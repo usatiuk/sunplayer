@@ -51,7 +51,6 @@ class LinuxWaylandWindowContext final : public PresentationSurfaceController {
     struct NativeState;
 
     std::unique_ptr<NativeState> m_nativeState;
-    WaylandColorManagementCapabilities m_colorCapabilities;
     WaylandSurfaceSelection m_surfaceSelection;
     WaylandSurfaceRejection m_surfaceRejection;
     WaylandPresentationMode m_selectedMode = WaylandPresentationMode::UnmanagedSrgb;

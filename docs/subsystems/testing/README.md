@@ -64,7 +64,7 @@ the whole player:
 * A real D3D11 QRhi offscreen composition readback.
 * A real Metal/MoltenVK offscreen composition readback and direct shared-event
   handoff.
-* Deterministic Wayland version-2 capability, stable HDR10 selection, 1x and
+* Deterministic Wayland v1/v2 capability, display-driven HDR10 selection, 1x and
   lower preferred-target preservation, presentation-coordinate cap, and
   graphics-generation rejection policy.
 * The real pinned libplacebo DLL, installed feature configuration, shared

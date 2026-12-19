@@ -1,6 +1,8 @@
 # 0018: Support unmanaged sRGB SDR on native Wayland
 
 * Status: Accepted
+* Version requirement amended by [ADR 0021](0021-use-hdr10-pq-for-managed-wayland-hdr.md#amendment-negotiate-the-color-manager-2026-12-19):
+  interface versions 1 and 2 are supported.
 * Date: 2026-08-02
 * Supersedes:
   [0017: Require color-management-v1 for the first Linux release](0017-require-wayland-color-management-v1.md)

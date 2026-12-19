@@ -164,7 +164,8 @@ configuration is currently claimed or tested. FFmpeg is wrapped by the same
 staging while Linux consumes the system pkg-config target. Linux configures
 only when the expected FFmpeg 8 ABI majors, libplacebo API 360 family, Qt
 6.10.2 or newer in the Qt 6 series, libass, Vulkan 1.3+, Wayland client/scanner and
-color-management-v1 XML, VA-API DRM, DRM, and `cubeb::cubeb` are present.
+color-management-v1 XML defining interface v2 (also used for v1 at runtime),
+VA-API DRM, DRM, and `cubeb::cubeb` are present.
 
 The Ubuntu 26.04 reference development install is:
 

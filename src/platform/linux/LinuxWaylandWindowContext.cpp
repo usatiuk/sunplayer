@@ -1,5 +1,6 @@
 #include "platform/linux/LinuxWaylandWindowContext.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cmath>
 #include <cstdint>
@@ -33,14 +34,7 @@
 #include "wayland-color-management-v1-client-protocol.h"
 
 namespace {
-static_assert(WP_COLOR_MANAGEMENT_SURFACE_FEEDBACK_V1_PREFERRED_CHANGED2_SINCE_VERSION ==
-              WaylandColorManagementCapabilities::requiredProtocolVersion);
-static_assert(WP_IMAGE_DESCRIPTION_V1_READY2_SINCE_VERSION ==
-              WaylandColorManagementCapabilities::requiredProtocolVersion);
-
-std::uint64_t imageDescriptionIdentity(std::uint32_t high, std::uint32_t low) {
-    return (static_cast<std::uint64_t>(high) << 32U) | low;
-}
+constexpr std::uint32_t maxColorManagerVersion = 2;
 
 QString presentationModeName(WaylandPresentationMode mode) {
     switch (mode) {
@@ -85,12 +79,12 @@ WaylandColorPrimaries colorPrimaries(std::int32_t redX, std::int32_t redY, std::
 
 class ColorManagerBinding final : public QtWayland::wp_color_manager_v1 {
   public:
-    ColorManagerBinding(wl_registry* registry, std::uint32_t name, std::uint32_t advertisedVersion)
-        : QtWayland::wp_color_manager_v1(
-              registry, name, static_cast<int>(WaylandColorManagementCapabilities::requiredProtocolVersion)) {
-        Q_ASSERT(advertisedVersion >= WaylandColorManagementCapabilities::requiredProtocolVersion);
-        m_capabilities.protocolAdvertised = true;
-        m_capabilities.protocolVersion = advertisedVersion;
+    ColorManagerBinding(wl_registry* registry, std::uint32_t name, std::uint32_t advertisedVersion,
+                        WaylandColorManagementCapabilities& capabilities)
+        : QtWayland::wp_color_manager_v1(registry, name,
+                                         static_cast<int>(std::min(advertisedVersion, maxColorManagerVersion))),
+          m_capabilities(capabilities) {
+        m_capabilities.protocolVersion = version();
     }
 
     ~ColorManagerBinding() override {
@@ -144,7 +138,7 @@ class ColorManagerBinding final : public QtWayland::wp_color_manager_v1 {
     void wp_color_manager_v1_done() override { m_capabilities.inventoryComplete = true; }
 
   private:
-    WaylandColorManagementCapabilities m_capabilities;
+    WaylandColorManagementCapabilities& m_capabilities;
 };
 
 class ManagedImageDescription final : public QtWayland::wp_image_description_v1 {
@@ -171,24 +165,23 @@ class ManagedImageDescription final : public QtWayland::wp_image_description_v1 
 
   protected:
     void wp_image_description_v1_failed(std::uint32_t cause, QString const& message) override {
-        Q_ASSERT(m_result == Result::Pending);
-        m_result = Result::Failed;
         qCWarning(sunplayerLogPlatform).noquote() << "event=wayland.surface_description_failed"
                                                   << "cause=" + QString::number(cause) << "detail=" + message;
-        if (completed) {
-            completed();
-        }
+        finish(Result::Failed);
     }
 
-    void wp_image_description_v1_ready2(std::uint32_t, std::uint32_t) override {
-        Q_ASSERT(m_result == Result::Pending);
-        m_result = Result::Ready;
-        if (completed) {
-            completed();
-        }
-    }
+    void wp_image_description_v1_ready(std::uint32_t) override { finish(Result::Ready); }
+    void wp_image_description_v1_ready2(std::uint32_t, std::uint32_t) override { finish(Result::Ready); }
 
   private:
+    void finish(Result result) {
+        Q_ASSERT(m_result == Result::Pending);
+        m_result = result;
+        if (completed) {
+            completed();
+        }
+    }
+
     Result m_result = Result::Pending;
 };
 
@@ -296,7 +289,7 @@ void roundtripOrFail(wl_display& display, char const* operation) {
 
 void waitForManagedDescription(wl_display& display, ManagedImageDescription& description) {
     // Creation completion is explicitly eventual. The first roundtrip flushes
-    // the request; later dispatches wait for its terminal ready2/failed
+    // the request; later dispatches wait for its terminal readiness/failure
     // event instead of mistaking an in-flight description for rejection.
     roundtripOrFail(display, "creating managed surface descriptions");
     while (!description.complete()) {
@@ -311,7 +304,7 @@ void waitForManagedDescription(wl_display& display, ManagedImageDescription& des
 
 class PreferredDescriptionInfo final : public QtWayland::wp_image_description_info_v1 {
   public:
-    using Completion = std::function<void(WaylandPreferredDescription const&)>;
+    using Completion = std::function<void(DisplayState const&)>;
 
     PreferredDescriptionInfo(struct ::wp_image_description_info_v1* information, Completion completion)
         : QtWayland::wp_image_description_info_v1(information), m_completion(std::move(completion)) {}
@@ -325,10 +318,11 @@ class PreferredDescriptionInfo final : public QtWayland::wp_image_description_in
   protected:
     void wp_image_description_info_v1_done() override {
         m_description.parametric = true;
-        if (!m_description.targetPrimariesKnown && m_description.primariesKnown) {
-            m_description.targetPrimaries = m_description.primaries;
+        auto const state = displayStateFromWaylandDescription(m_description);
+        if (!state) {
+            qCWarning(sunplayerLogPlatform).noquote() << "event=wayland.preferred_description_invalid";
         }
-        m_completion(m_description);
+        m_completion(state.value_or(DisplayState{}));
     }
 
     void wp_image_description_info_v1_icc_file(std::int32_t file, std::uint32_t) override {
@@ -394,9 +388,8 @@ class PreferredDescriptionInfo final : public QtWayland::wp_image_description_in
 
 class PreferredDescriptionRequest final : public QtWayland::wp_image_description_v1 {
   public:
-    using Completion = std::function<void(std::uint64_t, std::optional<WaylandPreferredDescription>)>;
-
-    PreferredDescriptionRequest(struct ::wp_image_description_v1* description, Completion completion)
+    PreferredDescriptionRequest(struct ::wp_image_description_v1* description,
+                                PreferredDescriptionInfo::Completion completion)
         : QtWayland::wp_image_description_v1(description), m_completion(std::move(completion)) {}
 
     ~PreferredDescriptionRequest() override {
@@ -410,27 +403,25 @@ class PreferredDescriptionRequest final : public QtWayland::wp_image_description
     void wp_image_description_v1_failed(std::uint32_t cause, QString const& message) override {
         qCWarning(sunplayerLogPlatform).noquote() << "event=wayland.preferred_description_failed"
                                                   << "cause=" + QString::number(cause) << "detail=" + message;
-        m_completion(0, std::nullopt);
+        m_completion({});
     }
 
-    void wp_image_description_v1_ready2(std::uint32_t identityHigh, std::uint32_t identityLow) override {
-        std::uint64_t const identity = imageDescriptionIdentity(identityHigh, identityLow);
-        m_information = std::make_unique<PreferredDescriptionInfo>(
-            get_information(),
-            [this, identity](WaylandPreferredDescription const& description) { m_completion(identity, description); });
-    }
+    void wp_image_description_v1_ready(std::uint32_t) override { readInformation(); }
+    void wp_image_description_v1_ready2(std::uint32_t, std::uint32_t) override { readInformation(); }
 
   private:
-    Completion m_completion;
+    void readInformation() {
+        m_information = std::make_unique<PreferredDescriptionInfo>(get_information(), std::move(m_completion));
+    }
+
+    PreferredDescriptionInfo::Completion m_completion;
     std::unique_ptr<PreferredDescriptionInfo> m_information;
 };
 
 class SurfaceFeedback final : public QtWayland::wp_color_management_surface_feedback_v1 {
   public:
-    using Change = std::function<void(std::uint64_t)>;
-
-    SurfaceFeedback(struct ::wp_color_management_surface_feedback_v1* feedback, Change change)
-        : QtWayland::wp_color_management_surface_feedback_v1(feedback), m_change(std::move(change)) {}
+    SurfaceFeedback(struct ::wp_color_management_surface_feedback_v1* feedback, DisplayStateProvider& provider)
+        : QtWayland::wp_color_management_surface_feedback_v1(feedback), m_provider(provider) {}
 
     ~SurfaceFeedback() override {
         if (isInitialized()) {
@@ -439,13 +430,14 @@ class SurfaceFeedback final : public QtWayland::wp_color_management_surface_feed
     }
 
   protected:
-    void wp_color_management_surface_feedback_v1_preferred_changed2(std::uint32_t identityHigh,
-                                                                    std::uint32_t identityLow) override {
-        m_change(imageDescriptionIdentity(identityHigh, identityLow));
+    // v1 identities can be recycled. Re-read on either event and compare DisplayState instead.
+    void wp_color_management_surface_feedback_v1_preferred_changed(std::uint32_t) override { m_provider.refresh(); }
+    void wp_color_management_surface_feedback_v1_preferred_changed2(std::uint32_t, std::uint32_t) override {
+        m_provider.refresh();
     }
 
   private:
-    Change m_change;
+    DisplayStateProvider& m_provider;
 };
 } // namespace
 
@@ -461,11 +453,11 @@ struct LinuxWaylandWindowContext::NativeState final {
             Q_ASSERT(!m_window);
             Q_ASSERT(!m_nativeState.managedSurface);
             m_window = &window;
-            m_window->installEventFilter(this);
             if (!m_nativeState.capabilities.supportsManagedSdr()) {
                 publish(DisplayState{});
                 return;
             }
+            m_window->installEventFilter(this);
             attachNativeWindow();
         }
 
@@ -479,11 +471,11 @@ struct LinuxWaylandWindowContext::NativeState final {
         }
 
         void refresh() override {
-            if (!m_nativeState.capabilities.supportsManagedSdr()) {
-                publish(DisplayState{});
-                return;
+            if (m_feedback) {
+                // Replacing the request destroys its proxies. libwayland discards their queued events.
+                m_request = std::make_unique<PreferredDescriptionRequest>(
+                    m_feedback->get_preferred_parametric(), [this](DisplayState const& state) { publish(state); });
             }
-            requestPreferredDescription();
         }
 
       protected:
@@ -536,57 +528,21 @@ struct LinuxWaylandWindowContext::NativeState final {
                 return;
             }
             m_nativeState.attachManagedSurface(surface);
-            m_feedback = std::make_unique<SurfaceFeedback>(
-                m_nativeState.colorManager->get_surface_feedback(surface), [this](std::uint64_t identity) {
-                    if (m_preferredIdentity && *m_preferredIdentity == identity) {
-                        return;
-                    }
-                    requestPreferredDescription();
-                });
-            requestPreferredDescription();
+            m_feedback =
+                std::make_unique<SurfaceFeedback>(m_nativeState.colorManager->get_surface_feedback(surface), *this);
+            refresh();
         }
 
         void clearSurface() {
-            ++m_requestSerial;
             m_request.reset();
             m_feedback.reset();
-            m_preferredIdentity.reset();
             m_nativeState.detachManagedSurface();
         }
 
-        void requestPreferredDescription() {
-            if (!m_feedback) {
-                return;
-            }
-            ++m_requestSerial;
-            std::uint64_t const requestSerial = m_requestSerial;
-            m_request.reset();
-            m_request = std::make_unique<PreferredDescriptionRequest>(
-                m_feedback->get_preferred_parametric(),
-                [this, requestSerial](std::uint64_t identity, std::optional<WaylandPreferredDescription> description) {
-                    if (requestSerial != m_requestSerial) {
-                        return;
-                    }
-                    if (!description) {
-                        publish(DisplayState{});
-                        return;
-                    }
-                    std::optional<DisplayState> const state = displayStateFromWaylandDescription(*description);
-                    if (!state) {
-                        qCWarning(sunplayerLogPlatform).noquote() << "event=wayland.preferred_description_invalid";
-                        publish(DisplayState{});
-                        return;
-                    }
-                    m_preferredIdentity = identity;
-                    publish(*state);
-                });
-        }
-
         void publish(DisplayState const& state) {
-            if (m_hasPublished && m_published == state) {
+            if (m_published == state) {
                 return;
             }
-            m_hasPublished = true;
             m_published = state;
             if (state.valid) {
                 qCInfo(sunplayerLogPlatform).noquote()
@@ -606,10 +562,7 @@ struct LinuxWaylandWindowContext::NativeState final {
         QMetaObject::Connection m_surfaceDestroyedConnection;
         std::unique_ptr<SurfaceFeedback> m_feedback;
         std::unique_ptr<PreferredDescriptionRequest> m_request;
-        std::optional<std::uint64_t> m_preferredIdentity;
-        std::uint64_t m_requestSerial = 0;
-        DisplayState m_published;
-        bool m_hasPublished = false;
+        std::optional<DisplayState> m_published;
     };
 
     explicit NativeState(QGuiApplication& application) {
@@ -636,23 +589,15 @@ struct LinuxWaylandWindowContext::NativeState final {
 
         decorationManagerAdvertised = inventory.decorationManagerAdvertised;
         if (inventory.colorManagerName != 0) {
-            capabilities.protocolAdvertised = true;
-            capabilities.protocolVersion = inventory.colorManagerVersion;
-            if (inventory.colorManagerVersion >= WaylandColorManagementCapabilities::requiredProtocolVersion) {
-                colorManager = std::make_unique<ColorManagerBinding>(registry.get(), inventory.colorManagerName,
-                                                                     inventory.colorManagerVersion);
-                roundtripOrFail(*display, "reading color-management-v1 capabilities");
-                capabilities = colorManager->capabilities();
-                prepareManagedDescriptions(*display);
-            }
+            colorManager = std::make_unique<ColorManagerBinding>(registry.get(), inventory.colorManagerName,
+                                                                 inventory.colorManagerVersion, capabilities);
+            roundtripOrFail(*display, "reading color-management-v1 capabilities");
+            prepareManagedDescriptions(*display);
         }
     }
 
     void attachManagedSurface(wl_surface* surface) {
-        managedSurface.reset();
-        if (!capabilities.supportsManagedSdr()) {
-            return;
-        }
+        Q_ASSERT(capabilities.supportsManagedSdr() && !managedSurface);
         managedSurface = std::make_unique<ManagedSurface>(colorManager->get_surface(surface));
         applyDeclaredMode();
     }
@@ -726,9 +671,9 @@ LinuxWaylandWindowContext::LinuxWaylandWindowContext(QGuiApplication& applicatio
     }
 
     m_nativeState = std::make_unique<NativeState>(application);
-    m_colorCapabilities = m_nativeState->capabilities;
+    auto const& capabilities = m_nativeState->capabilities;
     m_requiresClientSideDecorations = !m_nativeState->decorationManagerAdvertised;
-    m_surfaceSelection = selectWaylandSurface(m_colorCapabilities);
+    m_surfaceSelection = selectWaylandSurface(capabilities);
     // Start with the ready sRGB declaration. The first presented buffer
     // installs its prepared target description; no unprepared WCG object is
     // referenced while native feedback attaches before the first frame.
@@ -747,12 +692,12 @@ LinuxWaylandWindowContext::LinuxWaylandWindowContext(QGuiApplication& applicatio
 
     qCInfo(sunplayerLogPlatform).noquote()
         << "event=wayland.surface_contract"
-        << "protocolVersion=" + QString::number(m_colorCapabilities.protocolVersion)
+        << "protocolVersion=" + QString::number(capabilities.protocolVersion)
         << "mode=" + presentationModeName(m_surfaceSelection.mode == WaylandSdrSurfaceMode::UnmanagedSrgb
                                               ? WaylandPresentationMode::UnmanagedSrgb
                                               : WaylandPresentationMode::ManagedGamma22Sdr)
         << "managedHdrDeclarationAvailable=" +
-               QString(m_colorCapabilities.supportsManagedHdr10() ? QStringLiteral("true") : QStringLiteral("false"))
+               QString(capabilities.supportsManagedHdr10() ? QStringLiteral("true") : QStringLiteral("false"))
         << "windowChrome=" + QString(m_requiresClientSideDecorations ? QStringLiteral("application")
                                                                      : QStringLiteral("server-decoration-assumed"))
         << "detail=" + m_surfaceSelection.diagnostic;
@@ -812,7 +757,7 @@ QVulkanInstance& LinuxWaylandWindowContext::vulkanInstance() {
 
 PresentationSurfaceContract LinuxWaylandWindowContext::desiredContract(DisplayState const& display,
                                                                        std::uint64_t graphicsDeviceGeneration) {
-    m_selectedMode = selectWaylandPresentationMode(m_surfaceSelection.mode, m_colorCapabilities, display,
+    m_selectedMode = selectWaylandPresentationMode(m_surfaceSelection.mode, m_nativeState->capabilities, display,
                                                    graphicsDeviceGeneration, m_surfaceRejection);
     switch (m_selectedMode) {
     case WaylandPresentationMode::UnmanagedSrgb:
@@ -839,12 +784,12 @@ LinuxWaylandWindowContext::prepareFrame(QWindow& window, PresentationSurfaceCont
         state.pendingDescriptionKey.reset();
         return Preparation::Ready;
     }
-    Q_ASSERT(mode == WaylandPresentationMode::ManagedDisplaySdr ? m_colorCapabilities.supportsManagedDisplaySdr()
-                                                                : m_colorCapabilities.supportsManagedHdr10());
+    Q_ASSERT(mode == WaylandPresentationMode::ManagedDisplaySdr ? state.capabilities.supportsManagedDisplaySdr()
+                                                                : state.capabilities.supportsManagedHdr10());
     SurfaceDescriptionKey const key{
         .mode = mode,
         .sdrPrimaries = contract.sdrPrimaries,
-        .masteringPeakNits = m_colorCapabilities.masteringDisplayPrimaries ? pqPeakNits : std::nullopt,
+        .masteringPeakNits = state.capabilities.masteringDisplayPrimaries ? pqPeakNits : std::nullopt,
     };
     if (state.descriptionKey == key) {
         state.pendingTargetDescription.reset();

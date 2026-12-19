@@ -24,8 +24,7 @@ class WaylandColorManagementTest final : public QObject {
 namespace {
 WaylandColorManagementCapabilities completeManagedSdrCapabilities() {
     return {
-        .protocolAdvertised = true,
-        .protocolVersion = WaylandColorManagementCapabilities::requiredProtocolVersion,
+        .protocolVersion = 2,
         .inventoryComplete = true,
         .parametricDescriptions = true,
         .perceptualIntent = true,
@@ -76,9 +75,6 @@ void WaylandColorManagementTest::incompleteManagedContractUsesUnmanagedSrgb_data
 
     auto capabilities = completeManagedSdrCapabilities();
     capabilities.protocolVersion = 1;
-    QTest::newRow("older-protocol-version") << capabilities;
-
-    capabilities = completeManagedSdrCapabilities();
     capabilities.inventoryComplete = false;
     QTest::newRow("inventory-incomplete") << capabilities;
 
@@ -155,22 +151,26 @@ void WaylandColorManagementTest::displaySdrRejectionIsBounded() {
 }
 
 void WaylandColorManagementTest::hdrSelectionFollowsDisplay_data() {
+    QTest::addColumn<unsigned>("version");
     QTest::addColumn<bool>("masteringSupported");
-    QTest::newRow("optional-mastering-absent") << false;
-    QTest::newRow("optional-mastering-present") << true;
+    for (unsigned version : {1U, 2U}) {
+        QTest::addRow("v%u-without-mastering", version) << version << false;
+        QTest::addRow("v%u-with-mastering", version) << version << true;
+    }
 }
 
 void WaylandColorManagementTest::hdrSelectionFollowsDisplay() {
+    QFETCH(unsigned, version);
     QFETCH(bool, masteringSupported);
     auto capabilities = completeManagedSdrCapabilities();
+    capabilities.protocolVersion = version;
     capabilities.masteringDisplayPrimaries = masteringSupported;
     capabilities.explicitLuminances = capabilities.explicitPrimaries = true;
     capabilities.pqTransfer = capabilities.namedBt2020Primaries = true;
-    QVERIFY(capabilities.supportsManagedHdr10());
+    auto const startup = selectWaylandSurface(capabilities);
+    QCOMPARE(startup.mode, WaylandSdrSurfaceMode::ManagedGamma22);
     auto display = *displayStateFromWaylandDescription(completeHdrDescription());
-    auto const select = [&] {
-        return selectWaylandPresentationMode(WaylandSdrSurfaceMode::ManagedGamma22, capabilities, display, 7, {});
-    };
+    auto const select = [&] { return selectWaylandPresentationMode(startup.mode, capabilities, display, 7, {}); };
     QCOMPARE(select(), WaylandPresentationMode::ManagedHdr10Pq);
     for (auto mode : {DisplayColorMode::StandardDynamicRange, DisplayColorMode::WideColorGamut}) {
         display.colorMode = mode;

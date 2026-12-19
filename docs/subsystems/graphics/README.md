@@ -34,7 +34,7 @@ cross-platform target:
 | Presentation | Windows extended-linear sRGB/scRGB or SDR; macOS extended-linear sRGB EDR or explicitly tagged sRGB SDR; Linux unmanaged piecewise-sRGB SDR, managed gamma-2.2 SDR, or managed 10-bit BT.2020/PQ HDR |
 | Qt Quick | Redirected into an application-owned full-window RGBA16F texture with matching depth/stencil |
 | Video | Shared QRhi diagnostic, analytic libplacebo, or FFmpeg-frame libplacebo producer → direct target → display-targeted RGBA16F surface |
-| Display telemetry | Shared Qt/QRhi state plus Windows Advanced Color, macOS AppKit relative EDR headroom, and Wayland version-2 preferred surface descriptions |
+| Display telemetry | Shared Qt/QRhi state plus Windows Advanced Color, macOS AppKit relative EDR headroom, and Wayland preferred surface descriptions |
 | Rendering cadence | Demand-driven, continuous only while the pattern or UI animates |
 
 The active work required to turn this foundation into a real player boundary is
@@ -167,7 +167,7 @@ geometry, and display policy remain outside the native execution scope.
 | `RenderedVideoSurfaceState` | Pure description and device/display/content reuse key for a completed display-targeted surface. It does not own a native texture. |
 | `HdrCompositor` | Places an optional already processed video surface, converts and blends the flattened UI layer, applies presentation scaling, and encodes the swapchain. It owns a valid fallback binding for UI-only frames and has no source peak, transfer, metadata, or tone-mapping inputs. |
 | `PresentationOutputState` | Combines screen metrics, operating-system display state, and the successfully created swapchain's properties into one QML-facing presentation snapshot. |
-| `DisplayStateProvider` | Narrow platform adapter for dynamic display color information. Windows uses WinRT Advanced Color; macOS uses the active `NSScreen`'s current and potential relative EDR headroom; Linux uses color-management-v1 version-2 preferred surface descriptions. |
+| `DisplayStateProvider` | Narrow platform adapter for dynamic display color information. Windows uses WinRT Advanced Color; macOS uses the active `NSScreen`'s current and potential relative EDR headroom; Linux uses color-management-v1 preferred surface descriptions. |
 | `PresentationSettings` | Holds the current target-peak policy. It is not the eventual persistent player-settings model. |
 
 ## Ownership and execution model
@@ -455,12 +455,17 @@ can also replace the layer color space without a swapchain format change.
 This declares the composed pixels, not the physical display profile; it
 does not add wide-gamut SDR output.
 
-Linux leaves Qt's requested Wayland color space unset. With the complete
-version-2 parametric/perceptual/sRGB/gamma-2.2 capability set, SunPlayer owns one
+Linux leaves Qt's requested Wayland color space unset. SunPlayer binds
+`wp_color_manager_v1` at the highest supported version up to 2. The startup
+`protocolVersion` is the bound version (0 if absent). Either version's
+readiness and preferred-change events drive the same path. Replacing a
+feedback request destroys its proxies, cancelling pending callbacks. Only
+semantic display changes are published; no description identities are cached.
+
+With the complete parametric/perceptual/sRGB/gamma-2.2 capability set, SunPlayer owns one
 color-management surface and a ready managed-sRGB description. Without that
 set, SunPlayer emits exact piecewise sRGB into an unmanaged assumed-sRGB surface.
-Missing managed color is a normal SDR capability result, not a graphics
-failure or an X11 fallback.
+Unmanaged windows do not track color surfaces, even on native recreation.
 
 Explicit primaries and luminances additionally enable display-primary gamma-2.2
 SDR independently of HDR support. Preferred target gamut drives the existing

@@ -14,6 +14,22 @@ from headroom and updates PQ fallback and Wayland composition declarations.
 [ADR 0033](0033-keep-wayland-hdr-mastering-optional.md) makes mastering optional
 and explicitly includes zero black in the PQ primary volume.
 
+## Amendment: negotiate the color manager (2026-12-19)
+
+This replaces the version-2-only restriction here and in [ADR 0018](0018-support-unmanaged-srgb-wayland-sdr.md).
+Bind `wp_color_manager_v1` at the lesser of the advertised version and 2.
+Both versions support the requests we use; capabilities, preferred display
+state and the Vulkan format contract determine presentation, not the desktop
+or version number.
+
+The [protocol](https://gitlab.freedesktop.org/wayland/wayland-protocols/-/blob/1.47/staging/color-management/color-management-v1.xml)
+replaces `ready` and `preferred_changed` with `ready2` and `preferred_changed2`
+in version 2. Version 1 can recycle description identities after the last
+object dies. Rather than maintain two cache policies, fetch fresh parametric
+feedback on either notification and compare `DisplayState` (ADR 0016).
+This can cost a redundant query, not a per-frame operation. Retain one
+declaration owner and the existing asynchronous readiness/failure contract.
+
 ## Context
 
 SunPlayer composites video, subtitles, and UI in linear sRGB, where `1.0` is

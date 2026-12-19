@@ -7,8 +7,8 @@
 #include <libplacebo/colorspace.h>
 
 bool WaylandColorManagementCapabilities::supportsManagedSdr() const {
-    return protocolAdvertised && protocolVersion >= requiredProtocolVersion && inventoryComplete &&
-           parametricDescriptions && perceptualIntent && namedSrgbPrimaries && gamma22Transfer;
+    return protocolVersion != 0 && inventoryComplete && parametricDescriptions && perceptualIntent &&
+           namedSrgbPrimaries && gamma22Transfer;
 }
 
 bool WaylandColorManagementCapabilities::supportsManagedDisplaySdr() const {
@@ -69,16 +69,14 @@ WaylandSurfaceSelection selectWaylandSurface(WaylandColorManagementCapabilities 
             .diagnostic =
                 managedHdr10 ? QStringLiteral("SunPlayer-owned color-management-v1 · display-adaptive SDR / BT.2020 PQ")
                 : capabilities.supportsManagedDisplaySdr()
-                    ? QStringLiteral("SunPlayer-owned color-management-v1 v2 · display primaries · gamma 2.2 SDR")
+                    ? QStringLiteral("SunPlayer-owned color-management-v1 · display primaries · gamma 2.2 SDR")
                     : QStringLiteral("SunPlayer-owned color-management-v1 · sRGB primaries · gamma 2.2"),
         };
     }
 
     QStringList missing;
-    if (!capabilities.protocolAdvertised) {
+    if (capabilities.protocolVersion == 0) {
         missing.append(QStringLiteral("color-management-v1 unavailable"));
-    } else if (capabilities.protocolVersion < WaylandColorManagementCapabilities::requiredProtocolVersion) {
-        missing.append(QStringLiteral("color-management-v1 version 2"));
     } else if (!capabilities.inventoryComplete) {
         missing.append(QStringLiteral("capability inventory incomplete"));
     } else {

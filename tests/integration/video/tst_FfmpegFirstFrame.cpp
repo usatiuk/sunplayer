@@ -485,27 +485,42 @@ void FfmpegFirstFrameTest::nativeColorDeclarationTransitions() {
 #ifndef Q_OS_LINUX
     QSKIP("The explicit native declaration controller is Wayland-specific");
 #else
+    auto provider = m_windowContext->takeDisplayStateProvider(nullptr);
+    QSignalSpy feedback(provider.get(), &DisplayStateProvider::stateChanged);
+    provider->attach(m_window);
+    auto detach = qScopeGuard([&] { provider->detach(); });
+    // Supersede pending feedback, or stay unmanaged across native surface recreation.
+    m_window.destroy();
+    m_window.create();
+    QVERIFY(m_window.handle());
+    provider->refresh();
+    QTRY_VERIFY_WITH_TIMEOUT(!feedback.isEmpty(), 5000);
+    bool const requireManaged = qEnvironmentVariableIsSet("SUNPLAYER_REQUIRE_MANAGED_WAYLAND");
     DisplayState display;
     display.valid = true;
     display.colorMode = DisplayColorMode::HighDynamicRange;
     display.targetPrimariesKnown = true;
     display.targetPrimaries = {{.68f, .32f}, {.265f, .69f}, {.15f, .06f}, {.3127f, .329f}};
     auto contract = m_windowContext->desiredContract(display, 100);
+    if (contract.encoding == PresentationOutputEncoding::Srgb) {
+        QVERIFY2(!requireManaged, "Managed color is unavailable");
+        QVERIFY(!feedback.last().first().value<DisplayState>().valid);
+        return;
+    }
+    if (requireManaged) {
+        QVERIFY(feedback.last().first().value<DisplayState>().valid);
+    }
     if (!contract.hdr10Required()) {
-        QVERIFY2(!qEnvironmentVariableIsSet("SUNPLAYER_REQUIRE_MANAGED_WAYLAND"), "Managed PQ is unavailable");
+        QVERIFY2(!requireManaged, "Managed PQ is unavailable");
         QSKIP("The test compositor does not support the managed PQ contract");
     }
     display.colorMode = DisplayColorMode::WideColorGamut;
     if (m_windowContext->desiredContract(display, 100).sdrPrimaries != display.targetPrimaries) {
-        QVERIFY2(!qEnvironmentVariableIsSet("SUNPLAYER_REQUIRE_MANAGED_WAYLAND"),
-                 "Managed display-primary SDR is unavailable");
+        QVERIFY2(!requireManaged, "Managed display-primary SDR is unavailable");
         QSKIP("This combined lifecycle scenario requires explicit SDR primaries");
     }
     display.colorMode = DisplayColorMode::HighDynamicRange;
     contract = m_windowContext->desiredContract(display, 100);
-    auto provider = m_windowContext->takeDisplayStateProvider(nullptr);
-    provider->attach(m_window);
-    auto detach = qScopeGuard([&] { provider->detach(); });
     auto* const handle = m_window.handle();
     auto const finish = [&](float headroom = 4.0f) {
         PresentationSurfaceController::Preparation result;

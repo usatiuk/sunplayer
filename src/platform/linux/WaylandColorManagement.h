@@ -10,9 +10,7 @@
 #include "presentation/PresentationSurfaceContract.h"
 
 struct WaylandColorManagementCapabilities {
-    static constexpr std::uint32_t requiredProtocolVersion = 2;
-
-    bool protocolAdvertised = false;
+    // Bound version, or zero when the compositor has no color manager.
     std::uint32_t protocolVersion = 0;
     bool inventoryComplete = false;
     bool parametricDescriptions = false;

@@ -272,7 +272,7 @@ responsibilities.
   current headroom above `1.0`, unlike-display movement, and live HDR/SDR
   switching still require suitable native hardware.
 * [x] Implement native Wayland Linux Vulkan presentation, unmanaged piecewise-
-  sRGB fallback, SunPlayer-owned version-2 managed descriptions, preferred-
+  sRGB fallback, SunPlayer-owned v1/v2 managed descriptions, preferred-
   target observation, gamma-2.2 SDR/WCG on SDR outputs and BT.2020/PQ on HDR
   outputs, with queued declaration/buffer-format changes and independent
   bounded native fallback. X11 and XWayland are unsupported.
