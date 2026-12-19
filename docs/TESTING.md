@@ -50,6 +50,14 @@ libplacebo render, and swapchain for an audio-first source. As buffering and
 device recovery arrive, deterministic whole-pipeline scenarios should become
 the bulk of behavioral coverage.
 
+In `media-session`, check the live muted playback position immediately, but
+wait for the monitor's sampled frame count to match all frames presented by
+the controlled sink. A reliable earlier snapshot can still be stale. Likewise,
+`Ready` can precede selection of the first frame after a seek. The paused
+inter-frame seek test services `updateRequested` with `prepareForPresentation`
+because there is no renderer or periodic playback tick to select a late frame.
+Wait for seek completion, then check the exact position and frame timestamp.
+
 ### FFmpeg video groups
 
 Run `ctest --test-dir cmake-build-debug -j 6 -R '^ffmpeg-video-' --output-on-failure`

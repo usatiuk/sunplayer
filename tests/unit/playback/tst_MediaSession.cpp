@@ -681,11 +681,12 @@ void MediaSessionTest::mutedPlaybackKeepsPresentedAudioAsMaster() {
     QCOMPARE(session.state(), MediaSession::State::Ready);
     QVERIFY(session.playing());
     QVERIFY(session.positionMilliseconds() >= 625);
-    QTRY_VERIFY_WITH_TIMEOUT(session.hasAudioOutput(), 1'000);
+    // The playback clock is live, but sink diagnostics are sampled by the playback monitor.
+    QTRY_COMPARE_WITH_TIMEOUT(session.audioPresentedFrames(), mutedFramesPresented, 1'000);
+    QVERIFY(session.hasAudioOutput());
     QCOMPARE(session.audioBackend(), QStringLiteral("controlled"));
     QCOMPARE(session.mediaClockSource(), MediaSession::MediaClockSource::PresentedAudio);
-    QTRY_VERIFY_WITH_TIMEOUT(session.audioClockReliable(), 1'000);
-    QVERIFY(session.audioPresentedFrames() >= 24'000);
+    QVERIFY(session.audioClockReliable());
     QCOMPARE(session.audioUnderrunFrames(), 0U);
     QVERIFY(session.audioQueuedMilliseconds() >= 0);
 
@@ -1618,16 +1619,19 @@ void MediaSessionTest::stoppedRecoveryPreservesIntentAndReplayTarget() {
 
 void MediaSessionTest::interFrameSeekPublishesRequestedFrame() {
     MediaSession session(VideoTargetReadback::Disabled);
+    // Paused playback has no periodic monitor. Service frame requests as the renderer would.
+    auto& video = session.videoSource();
+    connect(
+        &video, &RenderedVideoSource::updateRequested, &video,
+        [&video] { video.prepareForPresentation(std::chrono::steady_clock::now()); }, Qt::QueuedConnection);
     session.openMedia(QUrl::fromLocalFile(interFrameSeekFixturePath()));
     QTRY_COMPARE_WITH_TIMEOUT(session.state(), MediaSession::State::Ready, 5000);
     session.pause();
 
     session.seekToMilliseconds(3'250);
-    QTRY_COMPARE_WITH_TIMEOUT(session.state(), MediaSession::State::Ready, 5000);
-    QVERIFY(!session.seeking());
+    QTRY_VERIFY_WITH_TIMEOUT(session.state() == MediaSession::State::Ready && !session.seeking(), 5'000);
     QCOMPARE(session.positionMilliseconds(), 3'250);
-    QTRY_VERIFY_WITH_TIMEOUT(session.videoSource().currentFrame() != nullptr, 1'000);
-    std::shared_ptr<DecodedVideoFrame const> const currentFrame = session.videoSource().currentFrame();
+    auto const currentFrame = video.currentFrame();
     QVERIFY(currentFrame);
     QCOMPARE(currentFrame->timing().ptsMicroseconds(), std::optional<std::int64_t>(3'250'000));
     QVERIFY(session.decodedFrameCount() > 1);

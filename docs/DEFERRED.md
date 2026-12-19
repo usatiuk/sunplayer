@@ -404,12 +404,6 @@ existing Qt/native fullscreen restoration versus smoke ordering separately
 from cosmetic shadow ownership. The decoration protocol regression itself
 passes fullscreen/maximized/tiled transitions.
 
-The full 37-test run also had one
-`MediaSessionTest::interFrameSeekPublishesRequestedFrame` timeout waiting for
-`seeking()` to clear; `media-session` passes alone on retry. No media code was
-changed. Preserve this as a timing/reproducibility finding rather than silently
-claiming a completely clean first suite run.
-
 ### Wayland decoration negotiation is not observable through public Qt API
 
 SunPlayer selects system decoration when xdg-decoration is advertised and
@@ -548,14 +542,10 @@ calibration or live multi-monitor movement. Those measurements remain pending.
 
 ### Media test timing sensitivity observed during WCG validation
 
-The WCG native run intermittently fails the untouched
-`MediaSessionTest::interFrameSeekPublishesRequestedFrame` assertion at
-`tst_MediaSession.cpp:1439`: waiting for `Ready` can finish before `seeking`
-clears. A serial rerun passed, but a complete serial run reproduced it. The
-parallel run concurrent with compilation also hit decoder cancellation and
-application playback-smoke timing failures; both passed serially. Investigate
-completion-state synchronization in a playback/test-focused change rather
-than expanding the WCG implementation. See its delivery plan for evidence.
+The parallel run concurrent with compilation hit decoder cancellation and
+application playback-smoke timing failures; both passed serially. The separate
+inter-frame seek assertion seen during WCG, shadow and gallery validation now
+waits for [seek completion as well as readiness](TESTING.md).
 
 ### Native mastering-capable Wayland acceptance
 
@@ -588,15 +578,6 @@ passed tests and packaging. The cause is unclassified;
 investigate its process exit/diagnostics in a media-test-focused change. This
 UI/updater change adds no automatic retries, timeout changes or decoder fixes.
 See [the follow-up delivery evidence](plans/cross-cutting/2026-10-17-update-preferences-and-idle-controls.md).
-
-### Media-session seek regression timing
-
-During the Jellyfin gallery follow-up, `interFrameSeekPublishesRequestedFrame`
-failed once at its immediate `!session.seeking()` assertion after waiting for
-`Ready`; the full unmodified media-session test passed on rerun. The test assumes
-those observations settle together. Investigate that test/notification ordering
-separately rather than broadening the gallery change. No playback defect was
-established by this isolated failure.
 
 ### Qt touchpad scrolling limitation
 
